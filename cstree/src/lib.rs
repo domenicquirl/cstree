@@ -58,7 +58,10 @@
 //!
 //! - `std` (enabled by default) - Support for standard library features
 //! - `derive` - Adds support for deriving the `Syntax` trait
-//! - `serialize` - Implements `serde::{De,}Serialize` for CSTs
+//! - `serialize` - Implements `serde::{De,}Serialize` for CSTs, [`TextSize`](text::TextSize), and
+//!   [`TextRange`](text::TextRange)
+//! - `text_size_compat` - Implements `From<text_size::TextSize>` and `From<text_size::TextRange>` for
+//!   [`TextSize`](text::TextSize) and [`TextRange`](text::TextRange). The `text-size` crate currently requires `std`.
 //! - `lasso` - Allows using interners from the `lasso` crate for green trees.
 //!   - When enabled, `cstree`'s default interners will use `lasso` internally, too.
 //! - `multi_threaded_interning` - Additionally provide threadsafe interner types.
@@ -109,7 +112,7 @@
 )]
 #![warn(missing_docs)]
 // Docs.rs
-#![doc(html_root_url = "https://docs.rs/cstree/0.14.0")]
+#![doc(html_root_url = "https://docs.rs/cstree/0.15.0")]
 #![cfg_attr(doc_cfg, feature(doc_cfg))]
 
 #[cfg(feature = "derive")]
@@ -125,6 +128,7 @@ pub mod interning;
 
 #[cfg(feature = "serialize")]
 mod serde_impls;
+mod text_size;
 #[allow(missing_docs)]
 mod utility_types;
 
@@ -136,8 +140,10 @@ pub struct RawSyntaxKind(pub u32);
 
 /// Typesafe representations of text ranges and sizes.
 pub mod text {
-    pub use crate::syntax::SyntaxText;
-    pub use text_size::{TextLen, TextRange, TextSize};
+    pub use crate::{
+        syntax::SyntaxText,
+        text_size::{TextLen, TextRange, TextSize},
+    };
 }
 
 /// A tree builder for the construction of syntax trees.

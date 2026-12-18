@@ -2,7 +2,7 @@
 
 use core::iter::FusedIterator;
 
-use text_size::TextSize;
+use crate::text::TextSize;
 
 use crate::{
     Syntax,

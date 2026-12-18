@@ -7,7 +7,7 @@ use hashbrown::HashMap;
 use rustc_hash::{FxBuildHasher, FxHasher};
 
 type FxHashMap<K, V> = HashMap<K, V, FxBuildHasher>;
-use text_size::TextSize;
+use crate::text::TextSize;
 
 use crate::{
     RawSyntaxKind,

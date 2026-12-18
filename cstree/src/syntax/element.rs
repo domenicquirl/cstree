@@ -3,7 +3,7 @@ extern crate alloc;
 use alloc::string::String;
 use core::{fmt, sync::atomic::AtomicU32};
 
-use text_size::{TextRange, TextSize};
+use crate::text::{TextRange, TextSize};
 
 use super::*;
 use crate::{

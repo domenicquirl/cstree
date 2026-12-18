@@ -11,7 +11,7 @@ use core::{
     iter,
 };
 
-use text_size::{TextRange, TextSize};
+use crate::text::{TextRange, TextSize};
 
 use super::*;
 use crate::{

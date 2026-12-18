@@ -12,7 +12,6 @@ readme.workspace       = true
 rust-version.workspace = true
 
 [dependencies]
-text-size   = "1.1.1"
 rustc-hash  = { version = "2.1.1", default-features = false }
 parking_lot = "0.12.4"
 
@@ -27,7 +26,7 @@ indexmap = { version = "2.10.0", default-features = false }
 
 [dependencies.cstree_derive]
 path     = "../cstree-derive"
-version  = "0.14.0"           # must match the `cstree` version in the virtual workspace manifest
+version  = "0.15.0"           # must match the `cstree` version in the virtual workspace manifest
 optional = true
 
 [dependencies.lasso]
@@ -47,6 +46,10 @@ optional         = true
 default-features = false
 features         = ["derive", "alloc"]
 
+[dependencies.text-size]
+version  = "1.1.1"
+optional = true
+
 [dev-dependencies]
 m_lexer         = "0.0.4"
 serde_json      = "1.0"
@@ -63,11 +66,14 @@ default = ["std"]
 std = ["triomphe/std"]
 # Derive macro for `Syntax`
 derive = ["dep:cstree_derive"]
-# Implementations of `serde::{De,}Serialize` for CSTrees.
+# Implementations of `serde::{De,}Serialize` for CSTrees, `TextSize`, and `TextRange`.
 serialize = ["serde", "lasso?/serialize", "triomphe/serde"]
 # Interoperability with the `lasso` interning crate.
 # When enabled, `cstree`'s default interners will use `lasso` internally, too.
 lasso_compat = ["lasso"]
+# `From` conversions from the `text-size` crate's `TextSize` and `TextRange`.
+# `text-size` 1.1.1 links `std`, so this feature is unavailable on `no_std` targets.
+text_size_compat = ["dep:text-size"]
 # Additionally provide threadsafe interner types. 
 # Where applicable (and if the corresponding features are selected), provide compatibility 
 # implementations for multi-thread interners from other crates.

@@ -5,6 +5,9 @@ mod rollback;
 mod sendsync;
 #[cfg(feature = "serialize")]
 mod serde;
+mod text_size;
+#[cfg(feature = "serialize")]
+mod text_size_serde;
 
 use cstree::{
     RawSyntaxKind,
