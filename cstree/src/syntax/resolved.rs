@@ -11,7 +11,7 @@ use core::{
     ops::{Deref, DerefMut},
 };
 
-use text_size::{TextRange, TextSize};
+use crate::text::{TextRange, TextSize};
 
 use crate::{
     RawSyntaxKind,

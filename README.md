@@ -66,7 +66,9 @@ Notable differences of `cstree` compared to `rowan`:
 
 - `std` (enabled by default) - Support for standard library features
 - `derive` - Adds support for deriving the `Syntax` trait
-- `serialize` - Implements `serde::{De,}Serialize` for CSTs
+- `serialize` - Implements `serde::{De,}Serialize` for CSTs, `TextSize`, and `TextRange`
+- `text_size_compat` - Implements `From` conversions from the `text-size` crate's `TextSize` and `TextRange`.
+  The `text-size` crate currently requires `std`.
 - `lasso` - Allows using interners from the `lasso` crate for green trees. 
   - When enabled, `cstree`'s default interners will use `lasso` internally, too.
 - `multi_threaded_interning` - Additionally provide threadsafe interner types. 

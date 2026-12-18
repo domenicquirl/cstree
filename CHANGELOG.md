@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## `v0.15.0`
+
+ * `TextSize`, `TextRange`, and `TextLen` are now provided by `cstree` itself, vendored from `text-size` 1.1.1 and updated to use `core` and `alloc`, as well as Rust edition 2024. They are no longer the types from the `text-size` crate, so values from that crate need to be converted. This can be done with the existing `From` impls for `u32`, or with the `From<text_size::TextSize>` and `From<text_size::TextRange>` impls enabled by the new `text_size_compat` feature. The API of the types is unchanged.
+ * With the `serialize` feature, `TextSize` and `TextRange` implement `serde::Serialize` and `serde::Deserialize`.
+
 ## `v0.14.0`
 
  * `cstree` now supports `no_std` by adding the dependency with `default-features = false`, which disables the newly introduced `std` feature (enabled by default).
