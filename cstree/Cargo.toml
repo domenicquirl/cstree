@@ -12,18 +12,18 @@ readme.workspace       = true
 rust-version.workspace = true
 
 [dependencies]
-rustc-hash       = { version = "2.1.1", default-features = false }
-parking_lot      = { version = "0.12.4", optional = true }
+rustc-hash       = { version = "2.1.5", default-features = false }
+parking_lot      = { version = "0.13.0", optional = true }
 critical-section = "1.2.0"
 
 # Arc
-triomphe = { version = "0.1.14", default-features = false, features = ["stable_deref_trait"] }
+triomphe = { version = "0.1.17", default-features = false, features = ["stable_deref_trait"] }
 
 # HashMap (nostd compatible alternative to std's HashMap used by indexmap under the hood)
-hashbrown = { version = "0.17.0", default-features = false }
+hashbrown = { version = "0.17.2", default-features = false }
 
 # Default Interner
-indexmap = { version = "2.10.0", default-features = false }
+indexmap = { version = "2.15.0", default-features = false }
 
 [dependencies.cstree_derive]
 path     = "../cstree-derive"
@@ -42,7 +42,7 @@ optional = true
 # package  = "salsa-2022"
 
 [dependencies.serde]
-version          = "1.0"
+version          = "1.0.230"
 optional         = true
 default-features = false
 features         = ["derive", "alloc"]
@@ -53,9 +53,9 @@ optional = true
 
 [dev-dependencies]
 m_lexer         = "0.0.4"
-serde_json      = "1.0"
-serde_test      = "1.0"
-crossbeam-utils  = "0.8.21"
+serde_json      = "1.0.157"
+serde_test      = "1.0.177"
+crossbeam-utils  = "0.8.23"
 criterion        = { version = "0.8.2", features = ["html_reports"] }
 # Host tests built with `--no-default-features` still need a `critical-section` implementation.
 critical-section = { version = "1.2.0", features = ["std"] }

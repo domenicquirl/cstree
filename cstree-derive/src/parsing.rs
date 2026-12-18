@@ -27,14 +27,14 @@ impl<'i> SyntaxKindEnum<'i> {
 
         let mut repr = Attr::none(error_handler, REPR);
         for repr_attr in item.attrs.iter().filter(|&attr| attr.path().is_ident(&REPR)) {
-            if let syn::Meta::List(nested) = &repr_attr.meta {
-                if let Ok(nested) = nested.parse_args_with(Punctuated::<syn::Meta, Token![,]>::parse_terminated) {
-                    for meta in nested {
-                        if let syn::Meta::Path(path) = meta {
-                            if let Some(ident) = path.get_ident() {
-                                repr.set(repr_attr, ident.clone());
-                            }
-                        }
+            if let syn::Meta::List(nested) = &repr_attr.meta
+                && let Ok(nested) = nested.parse_args_with(Punctuated::<syn::Meta, Token![,]>::parse_terminated)
+            {
+                for meta in nested {
+                    if let syn::Meta::Path(path) = meta
+                        && let Some(ident) = path.get_ident()
+                    {
+                        repr.set(repr_attr, ident.clone());
                     }
                 }
             }
