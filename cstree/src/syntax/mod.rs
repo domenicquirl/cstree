@@ -7,6 +7,7 @@
 
 mod element;
 pub use element::{SyntaxElement, SyntaxElementRef};
+mod lock;
 mod node;
 pub use node::SyntaxNode;
 mod token;

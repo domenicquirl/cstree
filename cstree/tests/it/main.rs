@@ -9,6 +9,12 @@ mod text_size;
 #[cfg(feature = "serialize")]
 mod text_size_serde;
 
+#[cfg(not(feature = "std"))]
+#[test]
+fn critical_section_implementation_is_linked() {
+    critical_section::with(|_| {});
+}
+
 use cstree::{
     RawSyntaxKind,
     Syntax,
