@@ -49,6 +49,10 @@ jobs:
       # tests
       - name: Library Tests | Feature Powerset
         run: cargo hack nextest run --feature-powerset -p cstree --profile ci-powerset --tests --examples --verbose
+      - name: Library Tests | no_std
+        run: cargo nextest run -p cstree --no-default-features --profile ci-powerset --tests --verbose
+      - name: Doc Tests | no_std
+        run: cargo test -p cstree --no-default-features --doc --verbose
       - name: Doc Tests 
         run: cargo test --doc --verbose --all-features
 
@@ -72,6 +76,10 @@ jobs:
         run: cargo check --all-targets --all-features
       - name: Cargo Check | Feature Powerset
         run: cargo hack check --feature-powerset --no-dev-deps -p cstree
+      - name: Cargo Check | no_std
+        run: |
+          rustup target add thumbv7em-none-eabi
+          cargo check -p cstree --no-default-features --target thumbv7em-none-eabi
 
   clippy:
     name: Clippy

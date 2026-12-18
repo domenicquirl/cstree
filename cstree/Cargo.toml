@@ -12,8 +12,9 @@ readme.workspace       = true
 rust-version.workspace = true
 
 [dependencies]
-rustc-hash  = { version = "2.1.1", default-features = false }
-parking_lot = "0.12.4"
+rustc-hash       = { version = "2.1.1", default-features = false }
+parking_lot      = { version = "0.12.4", optional = true }
+critical-section = "1.2.0"
 
 # Arc
 triomphe = { version = "0.1.14", default-features = false, features = ["stable_deref_trait"] }
@@ -54,8 +55,10 @@ optional = true
 m_lexer         = "0.0.4"
 serde_json      = "1.0"
 serde_test      = "1.0"
-crossbeam-utils = "0.8.21"
-criterion       = { version = "0.8.2", features = ["html_reports"] }
+crossbeam-utils  = "0.8.21"
+criterion        = { version = "0.8.2", features = ["html_reports"] }
+# Host tests built with `--no-default-features` still need a `critical-section` implementation.
+critical-section = { version = "1.2.0", features = ["std"] }
 
 [[bench]]
 name    = "main"
@@ -63,7 +66,7 @@ harness = false
 
 [features]
 default = ["std"]
-std = ["triomphe/std"]
+std = ["dep:parking_lot", "triomphe/std"]
 # Derive macro for `Syntax`
 derive = ["dep:cstree_derive"]
 # Implementations of `serde::{De,}Serialize` for CSTrees, `TextSize`, and `TextRange`.

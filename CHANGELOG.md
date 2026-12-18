@@ -6,6 +6,7 @@
 
  * `TextSize`, `TextRange`, and `TextLen` are now provided by `cstree` itself, vendored from `text-size` 1.1.1 and updated to use `core` and `alloc`, as well as Rust edition 2024. They are no longer the types from the `text-size` crate, so values from that crate need to be converted. This can be done with the existing `From` impls for `u32`, or with the `From<text_size::TextSize>` and `From<text_size::TextRange>` impls enabled by the new `text_size_compat` feature. The API of the types is unchanged.
  * With the `serialize` feature, `TextSize` and `TextRange` implement `serde::Serialize` and `serde::Deserialize`.
+ * `no_std` builds no longer depend on `parking_lot`, depending on `std` by accident. With the `std` feature disabled, red-node synchronization now uses `critical-section` to synchronize access to syntax nodes. Using `cstree` on `no_std` targets still need a global allocator and the target must support pointer-width compare-and-swap atomics.
 
 ## `v0.14.0`
 

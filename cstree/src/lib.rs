@@ -56,7 +56,10 @@
 //!
 //! `cstree` contains several optional features that extend the crate’s functionality.
 //!
-//! - `std` (enabled by default) - Support for standard library features
+//! - `std` (enabled by default) - Use OS locks for red-node synchronization. Disable this feature for `no_std` builds,
+//!   which synchronize those accesses with `critical-section` instead. A `no_std` build needs a global allocator and a
+//!   target with pointer-width compare-and-swap atomics. The final binary must link exactly one `critical-section`
+//!   implementation.
 //! - `derive` - Adds support for deriving the `Syntax` trait
 //! - `serialize` - Implements `serde::{De,}Serialize` for CSTs, [`TextSize`](text::TextSize), and
 //!   [`TextRange`](text::TextRange)
