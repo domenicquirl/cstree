@@ -8,7 +8,7 @@ use cstree::{
     syntax::{ResolvedElementRef, ResolvedNode},
 };
 use cstree_event::{
-    events::{CompletedNode, Event, EventSink as _, SequentialEventSink},
+    events::{CompletedNode, Event, EventBuffer},
     parsing::{NoopAttacher, TextTokenSource, TextTreeSink, Token, TokenSource as _},
 };
 
@@ -162,14 +162,14 @@ mod lexer {
 
 pub struct Parser {
     source: TextTokenSource<lexer::Token>,
-    events: SequentialEventSink<Calculator>,
+    events: EventBuffer<Calculator>,
 }
 
 impl Parser {
     pub fn new(input: &str, tokens: &[lexer::Token]) -> Self {
         Self {
             source: TextTokenSource::new(input, tokens),
-            events: SequentialEventSink::new(),
+            events: EventBuffer::new(),
         }
     }
 

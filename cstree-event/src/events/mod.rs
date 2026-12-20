@@ -1,14 +1,6 @@
 use core::num::NonZeroUsize;
 use std::collections::VecDeque;
 
-mod sequential;
-pub use sequential::SequentialEventSink;
-
-#[cfg(feature = "concurrent")]
-mod concurrent;
-#[cfg(feature = "concurrent")]
-pub use concurrent::{ConcurrentEventSink, ConcurrentEventSinkRef};
-
 #[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Event<S: cstree::Syntax> {
@@ -18,13 +10,9 @@ pub enum Event<S: cstree::Syntax> {
     },
     Exit,
     Token {
-        kind: S,
+        kind:           S,
         n_input_tokens: usize,
     },
-    #[cfg(feature = "concurrent")]
-    DeOpt,
-    #[cfg(feature = "concurrent")]
-    Opt,
     #[doc(hidden)]
     Placeholder,
 }
@@ -59,104 +47,68 @@ impl<S: cstree::Syntax> EventSource for VecDeque<Event<S>> {
     }
 }
 
-#[cfg(feature = "concurrent")]
-pub trait ConcurrentEventSource {
-    type Syntax: cstree::Syntax;
-
-    type EventIter<'a>: Iterator<Item = Event<Self::Syntax>>
-    where
-        Self: 'a;
-
-    fn is_closed(&self) -> bool;
-
-    fn recv_event(&self) -> Option<Event<Self::Syntax>>;
-
-    fn take_buffered_events(&self) -> Self::EventIter<'_>;
+#[derive(Debug, Default)]
+#[repr(transparent)]
+pub struct EventBuffer<S: cstree::Syntax> {
+    inner: Vec<Event<S>>,
 }
 
-#[cfg(feature = "concurrent")]
-impl<S: cstree::Syntax> ConcurrentEventSource for crate::channel::Receiver<Event<S>> {
-    type EventIter<'a> = crate::channel::Drain<Event<S>>;
-    type Syntax = S;
-
-    fn is_closed(&self) -> bool {
-        self.is_disconnected() && self.is_empty()
+impl<S: cstree::Syntax> EventBuffer<S> {
+    pub fn new() -> Self {
+        Self { inner: Vec::new() }
     }
 
-    fn recv_event(&self) -> Option<Event<S>> {
-        self.recv().ok()
-    }
-
-    fn take_buffered_events(&self) -> Self::EventIter<'_> {
-        self.drain()
-    }
-}
-
-mod __private {
-    use super::Event;
-
-    pub trait EventSinkInternal<S: cstree::Syntax> {
-        #[doc(hidden)]
-        fn add(&mut self, event: Event<S>);
-
-        fn len(&self) -> usize;
-
-        #[inline]
-        fn is_empty(&self) -> bool {
-            self.len() == 0
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            inner: Vec::with_capacity(capacity),
         }
-
-        fn assert_complete(&self);
-
-        #[doc(hidden)]
-        fn into_inner(self) -> Vec<Event<S>>;
-
-        #[doc(hidden)]
-        fn inner(&self) -> &Vec<Event<S>>;
-
-        #[doc(hidden)]
-        fn inner_mut(&mut self) -> &mut Vec<Event<S>>;
-
-        fn currently_deopt(&self) -> bool;
     }
-}
 
-pub trait EventSink<S: cstree::Syntax>: __private::EventSinkInternal<S> {
-    fn enter_node(&mut self, kind: S) -> EnteredNode {
-        let idx = self.len();
-        self.add(Event::enter(kind));
-        EnteredNode::new(idx, false)
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.inner.len()
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.inner.is_empty()
+    }
+
+    pub fn enter_node(&mut self, kind: S) -> EnteredNode {
+        let idx = self.inner.len();
+        self.inner.push(Event::enter(kind));
+        EnteredNode::new(idx)
     }
 
     /// Assumes that the token matches a lexer token. If the parser consumed more than 1 lexer token for this token
-    /// event, use instead.
+    /// event, use [`composite_token`](Self::composite_token) instead.
     #[inline]
-    fn token(&mut self, kind: S) {
+    pub fn token(&mut self, kind: S) {
         self.composite_token(kind, 1);
     }
 
     /// Add a token composed of `n_input_tokens` lexer tokens.
     #[inline]
-    fn composite_token(&mut self, kind: S, n_input_tokens: usize) {
-        self.add(Event::Token { kind, n_input_tokens });
+    pub fn composite_token(&mut self, kind: S, n_input_tokens: usize) {
+        self.inner.push(Event::Token { kind, n_input_tokens });
     }
 
     #[inline]
     #[track_caller]
-    fn complete(&mut self, node: EnteredNode) -> CompletedNode {
+    pub fn complete(&mut self, node: EnteredNode) -> CompletedNode {
         node.complete(self)
     }
 
     #[inline]
     #[track_caller]
-    fn complete_as(&mut self, node: EnteredNode, with_kind: S) -> CompletedNode {
+    pub fn complete_as(&mut self, node: EnteredNode, with_kind: S) -> CompletedNode {
         node.complete_as(self, with_kind)
     }
 
     /// Deletes `node` and any children since.
     #[inline]
     #[track_caller]
-    fn discard(&mut self, node: EnteredNode) {
+    pub fn discard(&mut self, node: EnteredNode) {
         node.discard(self)
     }
 
@@ -164,124 +116,113 @@ pub trait EventSink<S: cstree::Syntax>: __private::EventSinkInternal<S> {
     /// `node`'s children will become children of the surrounding node instead.
     #[inline]
     #[track_caller]
-    fn abandon(&mut self, node: EnteredNode) {
+    pub fn abandon(&mut self, node: EnteredNode) {
         node.abandon(self)
     }
 
     #[inline]
     #[track_caller]
-    fn precede(&mut self, node: CompletedNode, kind: S) -> EnteredNode {
+    pub fn precede(&mut self, node: CompletedNode, kind: S) -> EnteredNode {
         node.precede(self, kind)
     }
-}
-impl<S: cstree::Syntax, Sink: __private::EventSinkInternal<S>> EventSink<S> for Sink {}
 
-#[derive(Debug)]
-pub struct EnteredNode {
-    idx:      usize,
-    is_deopt: bool,
-    is_live:  bool,
-}
-
-impl EnteredNode {
-    pub(crate) fn new(idx: usize, is_deopt: bool) -> Self {
-        Self {
-            idx,
-            is_deopt,
-            is_live: true,
+    #[track_caller]
+    pub fn assert_complete(&self) {
+        match self.inner.first() {
+            Some(Event::Enter { .. }) => match self.inner.last() {
+                Some(Event::Exit) => {}
+                _ => panic!("Event sequence starting with `Enter` does not end with `Exit`"),
+            },
+            _ => panic!("Event sequence does not start with `Enter`"),
         }
     }
 
     #[inline]
-    #[track_caller]
-    fn complete<S: cstree::Syntax, Sink: EventSink<S> + ?Sized>(self, sink: &mut Sink) -> CompletedNode {
-        self.do_complete(sink, None)
+    pub fn into_inner(self) -> Vec<Event<S>> {
+        self.inner
+    }
+}
+
+impl<S: cstree::Syntax> EventSource for EventBuffer<S> {
+    type Syntax = S;
+
+    fn events_mut(&mut self) -> &mut [Event<S>] {
+        self.inner.as_mut_slice()
+    }
+}
+
+impl<S: cstree::Syntax> AsRef<[Event<S>]> for EventBuffer<S> {
+    fn as_ref(&self) -> &[Event<S>] {
+        self.inner.as_ref()
+    }
+}
+
+impl<S: cstree::Syntax> AsMut<[Event<S>]> for EventBuffer<S> {
+    fn as_mut(&mut self) -> &mut [Event<S>] {
+        self.inner.as_mut()
+    }
+}
+
+#[derive(Debug)]
+pub struct EnteredNode {
+    idx:     usize,
+    is_live: bool,
+}
+
+impl EnteredNode {
+    pub(crate) fn new(idx: usize) -> Self {
+        Self { idx, is_live: true }
     }
 
     #[inline]
     #[track_caller]
-    fn complete_as<S: cstree::Syntax, Sink: EventSink<S> + ?Sized>(
-        self,
-        sink: &mut Sink,
-        with_kind: S,
-    ) -> CompletedNode {
-        self.do_complete(sink, Some(with_kind))
+    pub fn complete<S: cstree::Syntax>(self, buffer: &mut EventBuffer<S>) -> CompletedNode {
+        self.do_complete(buffer, None)
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn complete_as<S: cstree::Syntax>(self, buffer: &mut EventBuffer<S>, with_kind: S) -> CompletedNode {
+        self.do_complete(buffer, Some(with_kind))
     }
 
     #[track_caller]
-    fn do_complete<S: cstree::Syntax, Sink: EventSink<S> + ?Sized>(
-        mut self,
-        sink: &mut Sink,
-        with_kind: Option<S>,
-    ) -> CompletedNode {
+    fn do_complete<S: cstree::Syntax>(mut self, buffer: &mut EventBuffer<S>, with_kind: Option<S>) -> CompletedNode {
         self.is_live = false;
-        let is_deopt = sink.currently_deopt();
-        let inner = sink.inner_mut();
-        if is_deopt {
-            match &mut inner[self.idx] {
-                Event::Enter { kind, .. } => {
-                    if let Some(with_kind) = with_kind {
-                        *kind = with_kind;
-                    };
-                    sink.add(Event::Exit);
+        match &mut buffer.inner[self.idx] {
+            Event::Enter { kind, .. } => {
+                if let Some(with_kind) = with_kind {
+                    *kind = with_kind;
                 }
-                #[cfg(feature = "concurrent")]
-                Event::DeOpt => {
-                    sink.add(Event::Opt);
-                }
-                _ => unreachable!("entered node complete as"),
+                buffer.inner.push(Event::Exit);
             }
-        } else {
-            assert!(!self.is_deopt, "Cannot `complete_as` in Opt");
-            sink.add(Event::Exit);
+            _ => unreachable!("entered node complete as"),
         }
         CompletedNode { pos: self.idx }
     }
 
     /// Deletes the entered node and any children since.
     #[track_caller]
-    fn discard<S: cstree::Syntax, Sink: EventSink<S> + ?Sized>(mut self, sink: &mut Sink) {
-        let is_deopt = sink.currently_deopt();
-        let inner = sink.inner_mut();
-
-        if !is_deopt {
-            panic!("Cannot discard in Opt");
-        }
-        #[cfg(feature = "concurrent")]
-        if let Event::DeOpt = &inner[self.idx] {
-            panic!("Cannot discard a DeOpt");
-        }
-
+    pub fn discard<S: cstree::Syntax>(mut self, buffer: &mut EventBuffer<S>) {
         self.is_live = false;
-        drop(inner.drain(self.idx..));
+        drop(buffer.inner.drain(self.idx..));
     }
 
     /// Mark this event to be skipped over without effect. A matching exit event is not required and the children of the
     /// entered node will become children of its parent node instead.
     #[track_caller]
-    fn abandon<S: cstree::Syntax, Sink: EventSink<S> + ?Sized>(mut self, sink: &mut Sink) {
-        let is_deopt = sink.currently_deopt();
-        let inner = sink.inner_mut();
-
-        if !is_deopt {
-            panic!("Cannot abandon in Opt");
-        }
-        #[cfg(feature = "concurrent")]
-        if let Event::DeOpt = &inner[self.idx] {
-            panic!("Cannot abandon a DeOpt");
-        }
-
+    pub fn abandon<S: cstree::Syntax>(mut self, buffer: &mut EventBuffer<S>) {
         self.is_live = false;
-        match &mut inner[self.idx] {
+        match &mut buffer.inner[self.idx] {
             e @ Event::Enter { preceded_by: None, .. } => {
                 *e = Event::Placeholder;
             }
             _ => unreachable!("abandon entered node"),
         }
-        if self.idx == inner.len() - 1 {
+        if self.idx == buffer.inner.len() - 1 {
             // if we don't need to reorder the vec for this,
             // actually remove the placeholder event
-            inner.pop();
+            buffer.inner.pop();
         }
     }
 }
@@ -301,29 +242,117 @@ pub struct CompletedNode {
 
 impl CompletedNode {
     #[track_caller]
-    #[allow(unsafe_code)]
-    fn precede<S: cstree::Syntax, Sink: EventSink<S> + ?Sized>(self, sink: &mut Sink, kind: S) -> EnteredNode {
-        let n = sink.enter_node(kind);
-        let is_deopt = sink.currently_deopt();
-        let inner = sink.inner_mut();
-        assert!(is_deopt, "cannot precede concurrent events"); // Only allow precede while buffering events
-        match &mut inner[self.pos] {
+    pub fn precede<S: cstree::Syntax>(self, buffer: &mut EventBuffer<S>, kind: S) -> EnteredNode {
+        let n = buffer.enter_node(kind);
+        match &mut buffer.inner[self.pos] {
             Event::Enter { preceded_by, .. } => {
-                // safety: since `n` is a new node, it must come after `self`
-                debug_assert_ne!(n.idx - self.pos, 0);
-                *preceded_by = Some(unsafe { NonZeroUsize::new_unchecked(n.idx - self.pos) });
+                let offset = NonZeroUsize::new(n.idx - self.pos).expect("preceding node must follow preceded node");
+                *preceded_by = Some(offset);
             }
             _ => panic!("tried to precede an event that was not `Enter`"),
         }
         n
     }
 
-    pub fn kind<S: cstree::Syntax, Sink: EventSink<S>>(&self, sink: &Sink) -> S {
-        assert!(sink.currently_deopt(), "cannot access concurrent events"); // Only allow precede while buffering events
-        let inner = sink.inner();
-        match &inner[self.pos] {
+    pub fn kind<S: cstree::Syntax>(&self, buffer: &EventBuffer<S>) -> S {
+        match &buffer.inner[self.pos] {
             Event::Enter { kind, .. } => *kind,
             _ => panic!("tried to get the kind of an event that was not `Enter`"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::num::NonZeroUsize;
+
+    use cstree::testing::TestSyntaxKind;
+
+    use super::*;
+
+    #[test]
+    fn basic() {
+        let mut events = EventBuffer::with_capacity(10);
+        assert!(events.is_empty());
+        let root = events.enter_node(TestSyntaxKind::Root);
+        events.token(TestSyntaxKind::Float);
+        root.complete(&mut events);
+        assert_eq!(events.len(), 3);
+        events.assert_complete();
+    }
+
+    #[test]
+    fn discard() {
+        let mut events = EventBuffer::with_capacity(10);
+        let root = events.enter_node(TestSyntaxKind::Root);
+        let inner = events.enter_node(TestSyntaxKind::Operation);
+        events.token(TestSyntaxKind::Float);
+        inner.discard(&mut events);
+        root.complete(&mut events);
+        assert_eq!(events.len(), 2);
+        assert_eq!(
+            events.as_ref()[0],
+            Event::Enter {
+                kind:        TestSyntaxKind::Root,
+                preceded_by: None,
+            }
+        );
+        events.assert_complete();
+    }
+
+    #[test]
+    fn abandon() {
+        let mut events = EventBuffer::with_capacity(10);
+        let root = events.enter_node(TestSyntaxKind::Root);
+        let inner = events.enter_node(TestSyntaxKind::Operation);
+        events.token(TestSyntaxKind::Float);
+        inner.abandon(&mut events);
+        root.complete(&mut events);
+        assert_eq!(events.len(), 4);
+        assert_eq!(events.as_ref()[1], Event::Placeholder);
+        events.assert_complete();
+    }
+
+    #[test]
+    fn complete_as() {
+        let mut events = EventBuffer::with_capacity(10);
+        let root = events.enter_node(TestSyntaxKind::Root);
+        events.token(TestSyntaxKind::Float);
+        root.complete_as(&mut events, TestSyntaxKind::Operation);
+        assert_eq!(events.len(), 3);
+        assert_eq!(
+            events.as_ref()[0],
+            Event::Enter {
+                kind:        TestSyntaxKind::Operation,
+                preceded_by: None,
+            }
+        );
+        events.assert_complete();
+    }
+
+    #[test]
+    fn precede() {
+        let mut events = EventBuffer::with_capacity(10);
+        let op = events.enter_node(TestSyntaxKind::Operation);
+        events.token(TestSyntaxKind::Float);
+        let node = op.complete(&mut events);
+        let root = node.precede(&mut events, TestSyntaxKind::Root);
+        root.complete(&mut events);
+        assert_eq!(events.len(), 5);
+        assert_eq!(
+            events.as_ref()[0],
+            Event::Enter {
+                kind:        TestSyntaxKind::Operation,
+                preceded_by: Some(NonZeroUsize::new(3).unwrap()),
+            }
+        );
+        assert_eq!(
+            events.as_ref()[3],
+            Event::Enter {
+                kind:        TestSyntaxKind::Root,
+                preceded_by: None,
+            }
+        );
+        events.assert_complete();
     }
 }
