@@ -1,27 +1,29 @@
+extern crate alloc;
+
 use super::*;
 #[cfg(feature = "serialize")]
 use crate::serde_impls::{SerializeWithData, SerializeWithResolver};
 use crate::{
+    RawSyntaxKind,
+    Syntax,
     green::{GreenElementRef, GreenNode},
     interning::{Resolver, TokenKey},
     text::*,
     traversal::*,
     util::*,
-    RawSyntaxKind, Syntax,
 };
-use parking_lot::RwLock;
-use std::{
+use alloc::{boxed::Box, string::String, sync::Arc as AllocArc, vec::Vec};
+use core::{
     cell::UnsafeCell,
     fmt,
     hash::{Hash, Hasher},
     iter,
     ptr::{self, NonNull},
-    sync::{
-        atomic::{AtomicU32, Ordering},
-        Arc as StdArc,
-    },
+    sync::atomic::{AtomicU32, Ordering},
 };
 use triomphe::Arc;
+
+use super::lock::{ChildLocks, DataLock};
 
 /// Inner syntax tree node.
 /// Syntax nodes can be shared between threads.
@@ -33,6 +35,11 @@ pub struct SyntaxNode<S: Syntax, D: 'static = ()> {
     data: NonNull<NodeData<S, D>>,
 }
 
+// safety: a `SyntaxNode` is a pointer to `NodeData`, which is reference-counted as a
+// whole and never mutated except for lazily published child slots and optional node
+// data. `DataLock` and `ChildLocks` synchronize those fields and are themselves
+// `Send` and `Sync` on their own. The remaining raw pointers are used only
+// according to the tree's ownership invariants.
 unsafe impl<S: Syntax, D: 'static> Send for SyntaxNode<S, D> {}
 unsafe impl<S: Syntax, D: 'static> Sync for SyntaxNode<S, D> {}
 
@@ -110,7 +117,7 @@ impl<S: Syntax, D> SyntaxNode<S, D> {
     }
 
     /// If there is a resolver associated with this tree, returns it.
-    pub fn resolver(&self) -> Option<&StdArc<dyn Resolver<TokenKey>>> {
+    pub fn resolver(&self) -> Option<&AllocArc<dyn Resolver<TokenKey>>> {
         match &self.root().data().kind {
             Kind::Root(_, resolver) => resolver.as_ref(),
             _ => unreachable!(),
@@ -194,28 +201,33 @@ impl<S: Syntax, D> SyntaxNode<S, D> {
     fn drop_recursive(&mut self) {
         let data = self.data();
         for i in 0..data.children.len() {
-            // safety: `child_locks` and `children` are pre-allocated to the same length
-            let _write = unsafe { data.child_locks.get_unchecked(i).write() };
-            // safety: protected by the write lock
-            let slot = unsafe { &mut *data.children.get_unchecked(i).get() };
-            let mut child_data = None;
-            if let Some(NodeOrToken::Node(node)) = slot {
-                // Tokens have no children that point to them, so if there are no external pointers
-                // and the pointer from the parent is dropped they will be dropped.
-                // Nodes may be pointed to by their children, hence we check them first.
-                node.drop_recursive();
-                child_data = Some(node.data);
-            }
-            // if the above `if let` was true, this drops `child`
-            *slot = None;
-            if let Some(data) = child_data {
-                // the current `slot` contained a child, which was a node with `data`
+            // safety: `i` is in `0..data.children.len()`, and `child_locks` was allocated
+            // with the same length as `children`
+            unsafe {
+                data.child_locks.with_write(i, || {
+                    // safety: `i` is in bounds, as established above, and the slot is protected
+                    // by the write lock or critical section
+                    let slot = &mut *data.children.get_unchecked(i).get();
+                    let mut child_data = None;
+                    if let Some(NodeOrToken::Node(node)) = slot {
+                        // Tokens have no children that point to them, so if there are no external pointers
+                        // and the pointer from the parent is dropped they will be dropped.
+                        // Nodes may be pointed to by their children, hence we check them first.
+                        node.drop_recursive();
+                        child_data = Some(node.data);
+                    }
+                    // if the above `if let` was true, this drops `child`
+                    *slot = None;
+                    if let Some(data) = child_data {
+                        // the current `slot` contained a child, which was a node with `data`
 
-                // safety: since there are no more `parent` pointers from the children of the
-                // node this data belonged to, and we have just dropped the node, there are now
-                // no more references to `data`
-                let data = unsafe { Box::from_raw(data.as_ptr()) };
-                drop(data);
+                        // safety: since there are no more `parent` pointers from the children of the
+                        // node this data belonged to, and we have just dropped the node, there are now
+                        // no more references to `data`
+                        let data = Box::from_raw(data.as_ptr());
+                        drop(data);
+                    }
+                });
             }
         }
     }
@@ -237,7 +249,7 @@ impl<S: Syntax, D> Hash for SyntaxNode<S, D> {
 }
 
 enum Kind<S: Syntax, D: 'static> {
-    Root(GreenNode, Option<StdArc<dyn Resolver<TokenKey>>>),
+    Root(GreenNode, Option<AllocArc<dyn Resolver<TokenKey>>>),
     Child {
         parent: SyntaxNode<S, D>,
         index:  u32,
@@ -258,24 +270,22 @@ pub(super) struct NodeData<S: Syntax, D: 'static> {
     kind:        Kind<S, D>,
     green:       NonNull<GreenNode>,
     ref_count:   *mut AtomicU32,
-    data:        RwLock<Option<Arc<D>>>,
+    data:        DataLock<Option<Arc<D>>>,
     children:    Vec<UnsafeCell<Option<SyntaxElement<S, D>>>>,
-    child_locks: Vec<RwLock<()>>,
+    child_locks: ChildLocks,
 }
 
 impl<S: Syntax, D> NodeData<S, D> {
     fn new(kind: Kind<S, D>, green: NonNull<GreenNode>, ref_count: *mut AtomicU32, n_children: usize) -> NonNull<Self> {
         let mut children = Vec::with_capacity(n_children);
-        let mut child_locks = Vec::with_capacity(n_children);
         children.extend((0..n_children).map(|_| Default::default()));
-        child_locks.extend((0..n_children).map(|_| Default::default()));
         let ptr = Box::into_raw(Box::new(Self {
             kind,
             green,
             ref_count,
-            data: RwLock::default(),
+            data: DataLock::new(None),
             children,
-            child_locks,
+            child_locks: ChildLocks::new(n_children),
         }));
         // safety: guaranteed by `Box::into_raw`
         unsafe { NonNull::new_unchecked(ptr) }
@@ -304,7 +314,7 @@ impl<S: Syntax, D> SyntaxNode<S, D> {
         Self { data }
     }
 
-    fn make_new_root(green: GreenNode, resolver: Option<StdArc<dyn Resolver<TokenKey>>>) -> Self {
+    fn make_new_root(green: GreenNode, resolver: Option<AllocArc<dyn Resolver<TokenKey>>>) -> Self {
         let ref_count = Box::new(AtomicU32::new(1));
         let n_children = green.children().count();
         let data = NodeData::new(
@@ -349,7 +359,7 @@ impl<S: Syntax, D> SyntaxNode<S, D> {
     /// ```
     #[inline]
     pub fn new_root_with_resolver(green: GreenNode, resolver: impl Resolver<TokenKey> + 'static) -> ResolvedNode<S, D> {
-        let ptr: StdArc<dyn Resolver<TokenKey>> = StdArc::new(resolver);
+        let ptr: AllocArc<dyn Resolver<TokenKey>> = AllocArc::new(resolver);
         ResolvedNode {
             syntax: SyntaxNode::make_new_root(green, Some(ptr)),
         }
@@ -381,83 +391,102 @@ impl<S: Syntax, D> SyntaxNode<S, D> {
     /// Stores custom data for this node.
     /// If there was previous data associated with this node, it will be replaced.
     pub fn set_data(&self, data: D) -> Arc<D> {
-        let mut ptr = self.data().data.write();
         let data = Arc::new(data);
-        *ptr = Some(Arc::clone(&data));
+        self.data().data.with_mut(|ptr| {
+            *ptr = Some(Arc::clone(&data));
+        });
         data
     }
 
     /// Stores custom data for this node, but only if no data was previously set.
     /// If it was, the given data is returned unchanged.
     pub fn try_set_data(&self, data: D) -> Result<Arc<D>, D> {
-        let mut ptr = self.data().data.write();
-        if ptr.is_some() {
-            return Err(data);
-        }
-        let data = Arc::new(data);
-        *ptr = Some(Arc::clone(&data));
-        Ok(data)
+        self.data().data.with_mut(|ptr| {
+            if ptr.is_some() {
+                return Err(data);
+            }
+            let data = Arc::new(data);
+            *ptr = Some(Arc::clone(&data));
+            Ok(data)
+        })
     }
 
     /// Returns the data associated with this node, if any.
+    #[allow(clippy::useless_asref)] // make `Arc::clone` explicit
     pub fn get_data(&self) -> Option<Arc<D>> {
-        let ptr = self.data().data.read();
-        (*ptr).as_ref().map(Arc::clone)
+        self.data().data.with(|ptr| ptr.as_ref().map(Arc::clone))
     }
 
     /// Removes the data associated with this node.
     pub fn clear_data(&self) {
-        let mut ptr = self.data().data.write();
-        *ptr = None;
+        self.data().data.with_mut(|ptr| {
+            *ptr = None;
+        });
     }
 
+    /// # Safety
+    ///
+    /// `index` must be less than the number of children of this node.
     #[inline]
-    fn read(&self, index: usize) -> Option<SyntaxElementRef<'_, S, D>> {
-        // safety: children are pre-allocated and indices are determined internally
-        let _read = unsafe { self.data().child_locks.get_unchecked(index).read() };
-        // safety: mutable accesses to the slot only occur below and have to take the lock
-        let slot = unsafe { &*self.data().children.get_unchecked(index).get() };
-        slot.as_ref().map(|elem| elem.into())
+    unsafe fn read(&self, index: usize) -> Option<SyntaxElementRef<'_, S, D>> {
+        // safety: the caller guarantees that `index` is a valid child slot, and
+        // `child_locks` was allocated with one entry per child
+        unsafe {
+            self.data().child_locks.with_read(index, || {
+                // safety: `index` is in bounds, as established above, and mutable accesses
+                // to the slot only occur in `try_write` while holding the write lock
+                let slot = &*self.data().children.get_unchecked(index).get();
+                slot.as_ref().map(|elem| elem.into())
+            })
+        }
     }
 
-    fn try_write(&self, index: usize, elem: SyntaxElement<S, D>) {
-        // safety: children are pre-allocated and indices are determined internally
-        let _write = unsafe { self.data().child_locks.get_unchecked(index).write() };
-        // safety: we are the only writer and there are no readers as evidenced by the write lock
-        let slot = unsafe { &mut *self.data().children.get_unchecked(index).get() };
-        if slot.is_none() {
-            // we are first to initialize the child
-            *slot = Some(elem);
-        } else {
-            // another thread got the write lock first and already initialized it
-            match elem {
-                SyntaxElement::Node(node) => {
-                    // There are three things to handle here:
-                    //   1) `node` was just created, which allocated `NodeData` that we now need to drop, and
-                    //   2) dropping `node` will decrement the global `ref_count`, even though the count was not
-                    //      incremented when creating `node` (because it is an internal reference). Thus, we need to
-                    //      bump the count up by one.
-                    //   3) dropping `node`'s `NodeData` will drop its `parent` reference, which will again decrement
-                    //      the `ref_count`. Thus, we have to offset by 2 overall.
+    /// # Safety
+    ///
+    /// `index` must be less than the number of children of this node.
+    unsafe fn try_write(&self, index: usize, elem: SyntaxElement<S, D>) {
+        // safety: the caller guarantees that `index` is a valid child slot, and
+        // `child_locks` was allocated with one entry per child
+        unsafe {
+            self.data().child_locks.with_write(index, || {
+                // safety: `index` is in bounds, as established above; we are the only writer
+                // and there are no readers as evidenced by the write lock
+                let slot = &mut *self.data().children.get_unchecked(index).get();
+                if slot.is_none() {
+                    // we are first to initialize the child
+                    *slot = Some(elem);
+                } else {
+                    // another thread got the write lock first and already initialized it
+                    match elem {
+                        SyntaxElement::Node(node) => {
+                            // There are three things to handle here:
+                            //   1) `node` was just created, which allocated `NodeData` that we now need to drop, and
+                            //   2) dropping `node` will decrement the global `ref_count`, even though the count was not
+                            //      incremented when creating `node` (because it is an internal reference). Thus, we
+                            //      need to bump the count up by one.
+                            //   3) dropping `node`'s `NodeData` will drop its `parent` reference, which will again
+                            //      decrement the `ref_count`. Thus, we have to offset by 2 overall.
 
-                    // safety: `node` was just created and has not been shared
-                    let ref_count = unsafe { &*node.data().ref_count };
-                    ref_count.fetch_add(2, Ordering::AcqRel);
-                    let node_data = node.data;
-                    drop(node);
-                    unsafe { drop(Box::from_raw(node_data.as_ptr())) };
-                }
-                SyntaxElement::Token(token) => {
-                    // We don't have to worry about `NodeData` or `SyntaxToken<L>`'s own `Drop` here,
-                    // but we will still drop `token`'s `parent`, which decreases the `ref_count`
-                    // by one.
+                            // safety: `node` was just created and has not been shared
+                            let ref_count = &*node.data().ref_count;
+                            ref_count.fetch_add(2, Ordering::AcqRel);
+                            let node_data = node.data;
+                            drop(node);
+                            drop(Box::from_raw(node_data.as_ptr()));
+                        }
+                        SyntaxElement::Token(token) => {
+                            // We don't have to worry about `NodeData` or `SyntaxToken<L>`'s own `Drop` here,
+                            // but we will still drop `token`'s `parent`, which decreases the `ref_count`
+                            // by one.
 
-                    // safety: as above
-                    let ref_count = unsafe { &*token.parent().data().ref_count };
-                    ref_count.fetch_add(1, Ordering::AcqRel);
-                    drop(token);
+                            // safety: as above
+                            let ref_count = &*token.parent().data().ref_count;
+                            ref_count.fetch_add(1, Ordering::AcqRel);
+                            drop(token);
+                        }
+                    }
                 }
-            }
+            });
         }
     }
 
@@ -468,15 +497,21 @@ impl<S: Syntax, D> SyntaxNode<S, D> {
         index: usize,
         offset: TextSize,
     ) -> SyntaxElementRef<'_, S, D> {
-        if let Some(elem) = self.read(index) {
+        // safety: `index` is the position of `node` among this node's green children, and
+        // `NodeData` allocates one child slot and one child lock per green child
+        if let Some(elem) = unsafe { self.read(index) } {
             debug_assert_eq!(elem.text_range().start(), offset);
             return elem;
         }
-        self.try_write(
-            index,
-            Self::new_child(node, self, index as u32, offset, self.data().ref_count).into(),
-        );
-        self.read(index).unwrap()
+        // safety: as above
+        unsafe {
+            self.try_write(
+                index,
+                Self::new_child(node, self, index as u32, offset, self.data().ref_count).into(),
+            );
+        }
+        // safety: as above
+        unsafe { self.read(index) }.unwrap()
     }
 
     #[inline(always)]
@@ -486,15 +521,21 @@ impl<S: Syntax, D> SyntaxNode<S, D> {
         index: usize,
         offset: TextSize,
     ) -> SyntaxElementRef<'_, S, D> {
-        if let Some(elem) = self.read(index) {
+        // safety: `index` is the position of `element` among this node's green children, and
+        // `NodeData` allocates one child slot and one child lock per green child
+        if let Some(elem) = unsafe { self.read(index) } {
             debug_assert_eq!(elem.text_range().start(), offset);
             return elem;
         }
-        self.try_write(
-            index,
-            SyntaxElement::new(element, self, index as u32, offset, self.data().ref_count),
-        );
-        self.read(index).unwrap()
+        // safety: as above
+        unsafe {
+            self.try_write(
+                index,
+                SyntaxElement::new(element, self, index as u32, offset, self.data().ref_count),
+            );
+        }
+        // safety: as above
+        unsafe { self.read(index) }.unwrap()
     }
 
     /// Returns a green tree, equal to the green tree this node
@@ -850,9 +891,7 @@ impl<S: Syntax, D> SyntaxNode<S, D> {
         let range = self.text_range();
         assert!(
             range.start() <= offset && offset <= range.end(),
-            "Bad offset: range {:?} offset {:?}",
-            range,
-            offset
+            "Bad offset: range {range:?} offset {offset:?}"
         );
         if range.is_empty() {
             return TokenAtOffset::None;
@@ -939,7 +978,7 @@ impl GreenNode {
         &self,
         start_index: usize,
         mut offset: TextSize,
-    ) -> impl Iterator<Item = (GreenElementRef, (usize, TextSize))> {
+    ) -> impl Iterator<Item = (GreenElementRef<'_>, (usize, TextSize))> {
         self.children()
             .skip(start_index)
             .enumerate()
@@ -955,7 +994,7 @@ impl GreenNode {
         &self,
         end_index: usize,
         mut offset: TextSize,
-    ) -> impl Iterator<Item = (GreenElementRef, (usize, TextSize))> {
+    ) -> impl Iterator<Item = (GreenElementRef<'_>, (usize, TextSize))> {
         self.children()
             .take(end_index)
             .rev()

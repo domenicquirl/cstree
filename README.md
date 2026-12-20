@@ -57,6 +57,22 @@ Notable differences of `cstree` compared to `rowan`:
   still `clone` the reference to obtain an owned node, but you only pay that cost when you need to.
 - The downside of offering thread safe syntax trees is that `cstree` cannot offer any mutability API for its CSTs.
   Trees can still be updated into new trees through replacing nodes, but cannot be mutated in place.
+- `cstree` can be used with `no_std` targets that can provide an allocator by disabling the default `std` feature. The target must support pointer-width compare-and-swap atomics, because syntax trees are atomically reference counted. With `std` disabled, red-node initialization uses `critical-section`, so the final binary must link exactly one `critical-section` implementation. This covers targets such as Cortex-M3 and newer, and RISC-V cores with the atomics extension. It does not cover targets without compare-and-swap, including Cortex-M0, RP2040, and 16-bit targets. The `text_size_compat`, `lasso_compat`, and `multi_threaded_interning` features are incompatible with `no_std`.
+
+## Cargo Feature Flags
+
+`cstree` contains several optional features that extend the crate’s functionality.
+
+- `std` (enabled by default) - Use OS / thread locks for red-node synchronization. Disable this feature for `no_std` builds, which synchronize those accesses with `critical-section` instead.
+- `derive` - Adds support for deriving the `Syntax` trait
+- `serialize` - Implements `serde::{De,}Serialize` for CSTs, `TextSize`, and `TextRange`
+- `text_size_compat` - Implements `From` conversions from the `text-size` crate's `TextSize` and `TextRange`.
+  The `text-size` crate currently requires `std`.
+- `lasso` - Allows using interners from the `lasso` crate for green trees. 
+  - When enabled, `cstree`'s default interners will use `lasso` internally, too.
+- `multi_threaded_interning` - Additionally provide threadsafe interner types. 
+  - Where applicable (and if the corresponding features are selected), enabling this feature will also make `cstree` provide compatibility implementations for multi-threaded interners from other crates.
+  - Enabling this feature will automatically enable the `lasso` feature, as the multi-threaded interners are backed by `lasso`.
 
 ## Getting Started
 

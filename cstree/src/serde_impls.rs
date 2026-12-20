@@ -1,19 +1,23 @@
 //! Serialization and Deserialization for syntax trees.
 
 use crate::{
+    RawSyntaxKind,
+    Syntax,
     build::GreenNodeBuilder,
     interning::{Resolver, TokenKey},
     syntax::{ResolvedNode, SyntaxNode},
     traversal::WalkEvent,
     util::NodeOrToken,
-    RawSyntaxKind, Syntax,
 };
+extern crate alloc;
+use alloc::{collections::VecDeque, vec::Vec};
+use core::{fmt, marker::PhantomData};
 use serde::{
+    Deserialize,
+    Serialize,
     de::{Error, SeqAccess, Visitor},
     ser::SerializeTuple,
-    Deserialize, Serialize,
 };
-use std::{collections::VecDeque, fmt, marker::PhantomData};
 
 /// Expands to the first expression, if there's
 /// no expression following, otherwise return the second expression.

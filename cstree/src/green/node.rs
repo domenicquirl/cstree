@@ -1,14 +1,14 @@
-use std::{
+use core::{
     hash::{Hash, Hasher},
     slice,
 };
 
-use fxhash::FxHasher32;
+use rustc_hash::FxHasher;
 
 use crate::{
-    green::{iter::GreenNodeChildren, GreenElement, PackedGreenElement},
-    text::TextSize,
     RawSyntaxKind,
+    green::{GreenElement, PackedGreenElement, iter::GreenNodeChildren},
+    text::TextSize,
 };
 use triomphe::{Arc, HeaderWithLength, ThinArc};
 
@@ -27,8 +27,8 @@ pub struct GreenNode {
     pub(super) data: ThinArc<GreenNodeHead, PackedGreenElement>,
 }
 
-impl std::fmt::Debug for GreenNode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for GreenNode {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         self.data.with_arc(|data| data.fmt(f))
     }
 }
@@ -41,7 +41,7 @@ impl GreenNode {
         I: IntoIterator<Item = GreenElement>,
         I::IntoIter: ExactSizeIterator,
     {
-        let mut hasher = FxHasher32::default();
+        let mut hasher = FxHasher::default();
         let mut text_len: TextSize = 0.into();
         let children = children
             .into_iter()

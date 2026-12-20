@@ -2,22 +2,25 @@
 //! associated [`Resolver`]s(lasso::Resolver).
 //!
 //! This means they can implement `Debug` and `Display` and be (de-)serializable by default.
+extern crate alloc;
 
-use std::{
+use alloc::{string::String, sync::Arc as AllocArc};
+use core::{
     fmt,
+    hash::Hash,
     ops::{Deref, DerefMut},
-    sync::Arc as StdArc,
 };
 
-use text_size::{TextRange, TextSize};
+use crate::text::{TextRange, TextSize};
 
 use crate::{
+    RawSyntaxKind,
+    Syntax,
     green::GreenNode,
     interning::{Resolver, TokenKey},
     syntax::*,
     traversal::*,
     util::*,
-    RawSyntaxKind, Syntax,
 };
 
 /// Syntax tree node that is guaranteed to belong to a tree that contains an associated
@@ -34,7 +37,7 @@ impl<S: Syntax, D> ResolvedNode<S, D> {
     /// # Safety:
     /// `syntax` must belong to a tree that contains an associated inline resolver.
     pub(super) unsafe fn coerce_ref(syntax: &SyntaxNode<S, D>) -> &Self {
-        &*(syntax as *const _ as *const Self)
+        unsafe { &*(syntax as *const _ as *const Self) }
     }
 
     /// Returns this node as a [`SyntaxNode`].
@@ -65,6 +68,18 @@ impl<S: Syntax, D> DerefMut for ResolvedNode<S, D> {
     }
 }
 
+impl<S: Syntax, D> PartialEq for ResolvedNode<S, D> {
+    fn eq(&self, other: &Self) -> bool {
+        self.syntax == other.syntax
+    }
+}
+impl<S: Syntax, D> Eq for ResolvedNode<S, D> {}
+impl<S: Syntax, D> Hash for ResolvedNode<S, D> {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.syntax.hash(state);
+    }
+}
+
 /// Syntax tree token that is guaranteed to belong to a tree that contains an associated
 /// [`Resolver`](lasso::Resolver).
 /// # See also
@@ -78,7 +93,7 @@ impl<S: Syntax, D> ResolvedToken<S, D> {
     /// # Safety:
     /// `syntax` must belong to a tree that contains an associated inline resolver.
     pub(super) unsafe fn coerce_ref(syntax: &SyntaxToken<S, D>) -> &Self {
-        &*(syntax as *const _ as *const Self)
+        unsafe { &*(syntax as *const _ as *const Self) }
     }
 
     /// Returns this token as a [`SyntaxToken`].
@@ -106,6 +121,18 @@ impl<S: Syntax, D> Deref for ResolvedToken<S, D> {
 impl<S: Syntax, D> DerefMut for ResolvedToken<S, D> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.syntax
+    }
+}
+
+impl<S: Syntax, D> PartialEq for ResolvedToken<S, D> {
+    fn eq(&self, other: &Self) -> bool {
+        self.syntax == other.syntax
+    }
+}
+impl<S: Syntax, D> Eq for ResolvedToken<S, D> {}
+impl<S: Syntax, D> Hash for ResolvedToken<S, D> {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.syntax.hash(state);
     }
 }
 
@@ -147,9 +174,11 @@ impl<'a, S: Syntax, D> ResolvedElementRef<'a, S, D> {
     /// # Safety:
     /// `syntax` must belong to a tree that contains an associated inline resolver.
     pub(super) unsafe fn coerce_ref(syntax: SyntaxElementRef<'a, S, D>) -> Self {
-        match syntax {
-            NodeOrToken::Node(node) => Self::Node(ResolvedNode::coerce_ref(node)),
-            NodeOrToken::Token(token) => Self::Token(ResolvedToken::coerce_ref(token)),
+        unsafe {
+            match syntax {
+                NodeOrToken::Node(node) => Self::Node(ResolvedNode::coerce_ref(node)),
+                NodeOrToken::Token(token) => Self::Token(ResolvedToken::coerce_ref(token)),
+            }
         }
     }
 }
@@ -269,7 +298,7 @@ macro_rules! forward_node {
 
 impl<S: Syntax, D> ResolvedNode<S, D> {
     /// Returns the [`Resolver`] associated with this tree.
-    pub fn resolver(&self) -> &StdArc<dyn Resolver<TokenKey>> {
+    pub fn resolver(&self) -> &AllocArc<dyn Resolver<TokenKey>> {
         self.syntax.resolver().unwrap()
     }
 
@@ -501,7 +530,7 @@ impl<S: Syntax, D> ResolvedNode<S, D> {
 
 impl<S: Syntax, D> ResolvedToken<S, D> {
     /// Returns the [`Resolver`] associated with this tree.
-    pub fn resolver(&self) -> &StdArc<dyn Resolver<TokenKey>> {
+    pub fn resolver(&self) -> &AllocArc<dyn Resolver<TokenKey>> {
         self.syntax.resolver().unwrap()
     }
 
@@ -688,7 +717,7 @@ impl<'a, S: Syntax, D> ResolvedElementRef<'a, S, D> {
 
     /// Returns an iterator along the chain of parents of this node.
     #[inline]
-    pub fn ancestors(&self) -> impl Iterator<Item = &'a ResolvedNode<S, D>> {
+    pub fn ancestors(&self) -> impl Iterator<Item = &'a ResolvedNode<S, D>> + use<'a, S, D> {
         match self {
             NodeOrToken::Node(it) => it.ancestors(),
             NodeOrToken::Token(it) => it.parent().ancestors(),

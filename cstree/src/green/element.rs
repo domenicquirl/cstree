@@ -1,16 +1,14 @@
-use std::{fmt, hash, mem};
+use core::{fmt, hash, mem};
 
 // NOTE from `thin_dst`:
 // This MUST be size=1 such that pointer math actually advances the pointer.
 type ErasedPtr = *const u8;
 
-use sptr::Strict;
-
 use crate::{
+    RawSyntaxKind,
     green::{GreenNode, GreenToken},
     text::TextSize,
     util::NodeOrToken,
-    RawSyntaxKind,
 };
 
 pub(super) type GreenElement = NodeOrToken<GreenNode, GreenToken>;
@@ -131,7 +129,7 @@ impl PackedGreenElement {
 
     pub(crate) fn into_node(self) -> Option<GreenNode> {
         if self.is_node() {
-            unsafe { Some(mem::transmute(self)) }
+            unsafe { Some(mem::transmute::<Self, GreenNode>(self)) }
         } else {
             None
         }
@@ -147,7 +145,7 @@ impl PackedGreenElement {
 
     pub(crate) fn into_token(self) -> Option<GreenToken> {
         if !self.is_node() {
-            unsafe { Some(mem::transmute(self)) }
+            unsafe { Some(mem::transmute::<Self, GreenToken>(self)) }
         } else {
             None
         }

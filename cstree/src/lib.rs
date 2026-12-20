@@ -52,21 +52,42 @@
 //!
 //! [replacing]: syntax::SyntaxNode::replace_with
 //!
+//! ## Cargo Feature Flags
+//!
+//! `cstree` contains several optional features that extend the crate’s functionality.
+//!
+//! - `std` (enabled by default) - Use OS locks for red-node synchronization. Disable this feature for `no_std` builds,
+//!   which synchronize those accesses with `critical-section` instead. A `no_std` build needs a global allocator and a
+//!   target with pointer-width compare-and-swap atomics. The final binary must link exactly one `critical-section`
+//!   implementation.
+//! - `derive` - Adds support for deriving the `Syntax` trait
+//! - `serialize` - Implements `serde::{De,}Serialize` for CSTs, [`TextSize`](text::TextSize), and
+//!   [`TextRange`](text::TextRange)
+//! - `text_size_compat` - Implements `From<text_size::TextSize>` and `From<text_size::TextRange>` for
+//!   [`TextSize`](text::TextSize) and [`TextRange`](text::TextRange). The `text-size` crate currently requires `std`.
+//! - `lasso` - Allows using interners from the `lasso` crate for green trees.
+//!   - When enabled, `cstree`'s default interners will use `lasso` internally, too.
+//! - `multi_threaded_interning` - Additionally provide threadsafe interner types.
+//!   - Where applicable (and if the corresponding features are selected), enabling this feature will also make `cstree`
+//!     provide compatibility implementations for multi-threaded interners from other crates.
+//!   - Enabling this feature will automatically enable the `lasso` feature, as the multi-threaded interners are backed
+//!     by `lasso`.
+//!
 //! ## Getting Started
 //! If you're looking at `cstree`, you're probably looking at or already writing a parser and are considering using
 //! concrete syntax trees as its output. We'll talk more about parsing below -- first, let's have a look at what needs
 //! to happen to go from input text to a `cstree` syntax tree:
 //!
 //!  1. Define an enumeration of the types of tokens (like keywords) and nodes (like "an expression") that you want to
-//! have in your syntax and implement [`Syntax`]
+//!     have in your syntax and implement [`Syntax`]
 //!
 //!  2. Create a [`GreenNodeBuilder`](build::GreenNodeBuilder) and call
-//! [`start_node`](build::GreenNodeBuilder::start_node), [`token`](build::GreenNodeBuilder::token) and
-//! [`finish_node`](build::GreenNodeBuilder::finish_node) from your parser  
+//!     [`start_node`](build::GreenNodeBuilder::start_node), [`token`](build::GreenNodeBuilder::token) and
+//!     [`finish_node`](build::GreenNodeBuilder::finish_node) from your parser
 //!
 //!  3. Call [`SyntaxNode::new_root`](syntax::SyntaxNode::new_root) or
-//! [`SyntaxNode::new_root_with_resolver`](syntax::SyntaxNode::new_root_with_resolver) with the resulting
-//! [`GreenNode`](green::GreenNode) to obtain a syntax tree that you can traverse
+//!     [`SyntaxNode::new_root_with_resolver`](syntax::SyntaxNode::new_root_with_resolver) with the resulting
+//!     [`GreenNode`](green::GreenNode) to obtain a syntax tree that you can traverse
 //!
 //! There's a full [getting started guide] that walks through each of the above steps in detail in the documentation for
 //! the `getting_started` module. The walkthrough goes through the necessary steps bit by bit and skips the lexer, but
@@ -84,14 +105,20 @@
 //!
 //! See `LICENSE-APACHE` and `LICENSE-MIT` for details.
 
+#![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(missing_debug_implementations, unconditional_recursion)]
 #![deny(unsafe_code, future_incompatible)]
-#![allow(unstable_name_collisions)] // strict provenance - must come after `future_incompatible` to take precedence
+#![allow(
+    unstable_name_collisions, // strict provenance - must come after `future_incompatible` to take precedence
+    unexpected_cfgs, // nightly docs.rs features and `salsa-2022` feature until that is figured out
+    clippy::duplicated_attributes, // interning modules
+)]
 #![warn(missing_docs)]
 // Docs.rs
-#![doc(html_root_url = "https://docs.rs/cstree/0.12.0")]
+#![doc(html_root_url = "https://docs.rs/cstree/0.15.0")]
 #![cfg_attr(doc_cfg, feature(doc_cfg))]
 
+#[cfg(feature = "derive")]
 pub mod getting_started;
 
 #[allow(unsafe_code)]
@@ -104,10 +131,11 @@ pub mod interning;
 
 #[cfg(feature = "serialize")]
 mod serde_impls;
+mod text_size;
 #[allow(missing_docs)]
 mod utility_types;
 
-use std::fmt;
+use core::fmt;
 
 /// `RawSyntaxKind` is a type tag for each token or node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -115,8 +143,10 @@ pub struct RawSyntaxKind(pub u32);
 
 /// Typesafe representations of text ranges and sizes.
 pub mod text {
-    pub use crate::syntax::SyntaxText;
-    pub use text_size::{TextLen, TextRange, TextSize};
+    pub use crate::{
+        syntax::SyntaxText,
+        text_size::{TextLen, TextRange, TextSize},
+    };
 }
 
 /// A tree builder for the construction of syntax trees.
@@ -131,10 +161,11 @@ pub mod build {
 /// A convenient collection of the most used parts of `cstree`.
 pub mod prelude {
     pub use crate::{
+        RawSyntaxKind,
+        Syntax,
         build::GreenNodeBuilder,
         green::{GreenNode, GreenToken},
         syntax::{SyntaxElement, SyntaxNode, SyntaxToken},
-        RawSyntaxKind, Syntax,
     };
 }
 
@@ -153,7 +184,7 @@ pub mod util {
 pub mod sync {
     /// An atomically reference counted shared pointer.
     ///
-    /// This is like [`Arc`](std::sync::Arc) in the standard library, but more efficient for how `cstree` stores
+    /// This is like [`Arc`](alloc::sync::Arc) in the standard library, but more efficient for how `cstree` stores
     /// syntax trees internally. This Arc does not support weak reference counting.
     pub use triomphe::Arc;
 }
@@ -167,6 +198,8 @@ pub mod sync {
 /// `s_expressions` example:
 ///
 /// ```
+/// # #[cfg(not(feature = "derive"))] fn main() {}
+/// # #[cfg(feature = "derive")] fn main() {
 /// #[derive(Debug, Clone, Copy, PartialEq, Eq, cstree::Syntax)]
 /// # #[allow(non_camel_case_types)]
 /// #[repr(u32)]
@@ -179,6 +212,7 @@ pub mod sync {
 ///     Expression, // combined expression, like `5 + 4 - 3`
 ///     Whitespace, // whitespace is explicit
 /// }
+/// # }
 /// ```
 ///
 /// `cstree` provides a procedural macro called `cstree_derive` to automatically generate `Syntax` implementations for
@@ -206,6 +240,9 @@ pub trait Syntax: Sized + Copy + fmt::Debug + Eq {
 #[allow(unused_imports)]
 #[macro_use]
 extern crate cstree_derive;
+
+#[cfg(doc)]
+extern crate alloc;
 
 #[cfg(feature = "derive")]
 /// Derive macro available if `cstree` is built with `features = ["derive"]`.
@@ -236,7 +273,7 @@ pub mod testing {
     impl Syntax for TestSyntaxKind {
         fn from_raw(raw: RawSyntaxKind) -> Self {
             assert!(raw.0 <= TestSyntaxKind::__LAST as u32);
-            unsafe { std::mem::transmute::<u32, Self>(raw.0) }
+            unsafe { core::mem::transmute::<u32, Self>(raw.0) }
         }
 
         fn into_raw(self) -> RawSyntaxKind {

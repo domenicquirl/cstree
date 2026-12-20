@@ -10,6 +10,15 @@ on:
 
   # Allows to run this workflow manually from the Actions tab
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+# If new code is pushed to a PR branch, then cancel in progress workflows for that PR. Ensures that
+# we don't waste CI time, and returns results quicker https://github.com/jonhoo/rust-ci-conf/pull/5
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
   
 env:
   RUST_LOG: info
@@ -30,24 +39,25 @@ jobs:
 
     steps:
       # setup
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - uses: hecrj/setup-rust-action@v1
         with:
           rust-version: ${{ matrix.rust }}
       - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@cargo-hack
 
       # tests
-      - name: Library Tests | Default Features
-        run: cargo nextest run --profile ci-default-features --tests --examples --verbose
-      - name: Library Tests | All Features
-        run: cargo nextest run --profile ci-all-features --tests --examples --verbose --all-features
-      - name: Library Tests | All Features (Release)
-        run: cargo nextest run --profile ci-all-features-release --tests --examples --verbose --all-features --release
+      - name: Library Tests | Feature Powerset
+        run: cargo hack nextest run --feature-powerset -p cstree --profile ci-powerset --tests --examples --verbose
+      - name: Library Tests | no_std
+        run: cargo nextest run -p cstree --no-default-features --profile ci-powerset --tests --verbose
+      - name: Doc Tests | no_std
+        run: cargo test -p cstree --no-default-features --doc --verbose
       - name: Doc Tests 
         run: cargo test --doc --verbose --all-features
 
       # upload test results
-      - uses: actions/upload-artifact@v3  
+      - uses: actions/upload-artifact@v4  
         if: success() || failure()        # run this step even if previous step failed
         with:
           name: test-results-${{ matrix.rust }}-${{ matrix.os }}
@@ -57,12 +67,19 @@ jobs:
     name: Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - uses: hecrj/setup-rust-action@v1
         with:
           rust-version: nightly
-      - name: Cargo Check
+      - uses: taiki-e/install-action@cargo-hack
+      - name: Cargo Check | All Targets
         run: cargo check --all-targets --all-features
+      - name: Cargo Check | Feature Powerset
+        run: cargo hack check --feature-powerset --no-dev-deps -p cstree
+      - name: Cargo Check | no_std
+        run: |
+          rustup target add thumbv7em-none-eabi
+          cargo check -p cstree --no-default-features --target thumbv7em-none-eabi
 
   clippy:
     name: Clippy
@@ -72,7 +89,7 @@ jobs:
       RUSTFLAGS: -Dwarnings
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - uses: hecrj/setup-rust-action@v1
         with:
           components: clippy
@@ -83,7 +100,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - uses: hecrj/setup-rust-action@v1
         with:
           rust-version: nightly
@@ -97,7 +114,7 @@ jobs:
       RUSTDOCFLAGS: -Dwarnings --cfg doc_cfg
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - uses: hecrj/setup-rust-action@v1
         with:
           rust-version: nightly
@@ -113,7 +130,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - uses: hecrj/setup-rust-action@v1
         with:
           rust-version: nightly
@@ -130,7 +147,7 @@ jobs:
       matrix:
         sanitizer: [address, memory, thread, leak]
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - uses: hecrj/setup-rust-action@v1
         with:
           rust-version: nightly

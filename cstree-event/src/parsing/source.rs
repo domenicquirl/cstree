@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use cstree::interning::{new_interner, Interner, Resolver as _, TokenInterner, TokenKey};
-use fxhash::{FxBuildHasher, FxHashMap};
+use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use super::{Span, Token, TokenSource};
 

@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+## `v0.15.0`
+
+ * MSRV is raised to Rust 1.95, required by `parking_lot` 0.13.
+ * `TextSize`, `TextRange`, and `TextLen` are now provided by `cstree` itself, vendored from `text-size` 1.1.1 and updated to use `core` and `alloc`, as well as Rust edition 2024. They are no longer the types from the `text-size` crate, so values from that crate need to be converted. This can be done with the existing `From` impls for `u32`, or with the `From<text_size::TextSize>` and `From<text_size::TextRange>` impls enabled by the new `text_size_compat` feature. The API of the types is unchanged.
+ * With the `serialize` feature, `TextSize` and `TextRange` implement `serde::Serialize` and `serde::Deserialize`.
+ * `no_std` builds no longer depend on `parking_lot`, depending on `std` by accident. With the `std` feature disabled, red-node synchronization now uses `critical-section` to synchronize access to syntax nodes. Using `cstree` on `no_std` targets still need a global allocator and the target must support pointer-width compare-and-swap atomics.
+
+## `v0.14.0`
+
+ * `cstree` now supports `no_std` by adding the dependency with `default-features = false`, which disables the newly introduced `std` feature (enabled by default).
+ * Added a section documenting the cargo feature flags supported by `cstree` and their effects to the `rustdoc` crate page and README.
+ * Starting with this version, a `Cargo.lock` lockfile has been committed to the repository to consistently track a stable configuration of dependencies.
+
+## `v0.13.0`
+
+ * `&I` and `&mut I` will now implement `Resolver` if `I` implements `Resolver`.
+ * `&mut I` will now implement `Interner` if `I` implements `Interner`.
+ * Added an implementation for `Arc<MultiThreadedTokenInterner>` to implement `Resolver` and `Interner` so an `Arc` may be used alternatively to a reference to share access to the interner.
+ * `SyntaxText` and the `SyntaxNodeChildren` iterator now correctly implement `Clone` independently of the generic syntax node data type `D`.
+ * The iterators returned by the `ancestors` methods on `SyntaxElementRef` / `ResolvedElementRef` no longer incorrectly capture the lifetime of the original syntax node (`self`).
+ * `cstree` was migrated to Rust edition 2024. This increases MSRV to Rust 1.85.
+
+## `v0.12.2`
+
+ * `Checkpoint`s for the `GreenNodeBuilder` can now be used across node boundaries, meaning you can use them to wrap (finished) nodes in addition to just tokens. 
+ * A new method `Checkpoint::revert_to` has been added which resets a `GreenNodeBuilder` to the state it was in when the checkpoint was taken, allowing a parser to backtrack to the checkpoint.
+
+## `v0.12.1`
+
+ * Implement `Hash` and `Eq` for `ResolvedNode` and `ResolvedToken`
+
 ## `v0.12.0`
 
  * Documentation has been improved in most areas, together with a switch to a more principled module structure that allows explicitly documenting submodules.
@@ -9,6 +42,7 @@
  * The `interning` module has been rewritten. It now provides fuctions for obtaining a default interner (`new_interner` and `new_threaded_interner`) and provides a small, dependency-free interner implementation.
    * Compatibility with other interners can be enable via feature flags. 
    * **Note** that compatibilty with `lasso` is not enabled by default. Use the `lasso_compat` feature to match the previous default.
+     * If you are using `lasso` interners directly that you are also passing to `cstree`, note that while e.g. the `GreenNodeBuilder` can work with `lasso::Rodeo`s, you will not be able to convert between `lasso`'s `Spur` and `cstree`'s `TokenKey`. The `TokenKey` can, however, be used as the key type for `lasso` interners at no additional cost by working wiht a `Rodeo<TokenKey>` instead of the `lasso`-default `Rodeo<Spur>`.
  * Introduced `Syntax::static_text` to optimize tokens that always appear with the same text (estimated 10-15% faster tree building when used, depending on the ratio of static to dynamic tokens).
    * Since `cstree`s are lossless, `GreenNodeBuilder::token` must still be passed the source text even for static tokens. 
  * Internal performance improvements for up to 10% faster tree building by avoiding unnecessary duplication of elements.

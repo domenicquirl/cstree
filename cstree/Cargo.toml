@@ -12,24 +12,26 @@ readme.workspace       = true
 rust-version.workspace = true
 
 [dependencies]
-text-size             = "1.1.0"
-fxhash.workspace      = true
-parking_lot.workspace = true
+rustc-hash       = { version = "2.1.5", default-features = false }
+parking_lot      = { version = "0.13.0", optional = true }
+critical-section = "1.2.0"
 
 # Arc
-triomphe.workspace = true
-sptr               = "0.3.2"
+triomphe = { version = "0.1.17", default-features = false, features = ["stable_deref_trait"] }
+
+# HashMap (nostd compatible alternative to std's HashMap used by indexmap under the hood)
+hashbrown = { version = "0.17.2", default-features = false }
 
 # Default Interner
-indexmap = "1.9"
+indexmap = { version = "2.15.0", default-features = false }
 
 [dependencies.cstree_derive]
 path     = "../cstree-derive"
-version  = "0.12.0"           # must match the `cstree` version in the virtual workspace manifest
+version  = "0.15.0"           # must match the `cstree` version in the virtual workspace manifest
 optional = true
 
 [dependencies.lasso]
-version  = "0.7"
+version  = "0.7.3"
 features = ["inline-more"]
 optional = true
 
@@ -40,31 +42,41 @@ optional = true
 # package  = "salsa-2022"
 
 [dependencies.serde]
-version          = "1.0"
+version          = "1.0.230"
 optional         = true
 default-features = false
-features         = ["derive", "std"]
+features         = ["derive", "alloc"]
+
+[dependencies.text-size]
+version  = "1.1.1"
+optional = true
 
 [dev-dependencies]
 m_lexer         = "0.0.4"
-serde_json      = "1.0"
-serde_test      = "1.0"
-crossbeam-utils = "0.8"
-criterion       = "0.3"
+serde_json      = "1.0.157"
+serde_test      = "1.0.177"
+crossbeam-utils  = "0.8.23"
+criterion        = { version = "0.8.2", features = ["html_reports"] }
+# Host tests built with `--no-default-features` still need a `critical-section` implementation.
+critical-section = { version = "1.2.0", features = ["std"] }
 
 [[bench]]
 name    = "main"
 harness = false
 
 [features]
-default = []
+default = ["std"]
+std = ["dep:parking_lot", "triomphe/std"]
 # Derive macro for `Syntax`
 derive = ["dep:cstree_derive"]
-# Implementations of `serde::{De,}Serialize` for CSTrees.
+# Implementations of `serde::{De,}Serialize` for CSTrees, `TextSize`, and `TextRange`.
 serialize = ["serde", "lasso?/serialize", "triomphe/serde"]
 # Interoperability with the `lasso` interning crate.
 # When enabled, `cstree`'s default interners will use `lasso` internally, too.
 lasso_compat = ["lasso"]
+# `From` conversions from the `text-size` crate's `TextSize` and `TextRange`.
+# `text-size` 1.1.1 links `std`, so this feature is unavailable on `no_std` targets.
+text_size_compat = ["dep:text-size"]
 # Additionally provide threadsafe interner types. 
 # Where applicable (and if the corresponding features are selected), provide compatibility 
 # implementations for multi-thread interners from other crates.

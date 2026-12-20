@@ -2,10 +2,14 @@
 
 #![cfg(feature = "lasso_compat")]
 
-use std::{hash::BuildHasher, num::NonZeroUsize};
+extern crate alloc;
 
-use fxhash::FxBuildHasher as Hasher;
-use lasso::{Capacity, Rodeo, ThreadedRodeo};
+use core::{fmt, hash::BuildHasher, num::NonZeroUsize};
+
+#[cfg(feature = "multi_threaded_interning")]
+use lasso::ThreadedRodeo;
+use lasso::{Capacity, Rodeo};
+use rustc_hash::FxBuildHasher;
 
 use crate::interning::{Interner, Resolver, TokenKey};
 
@@ -15,7 +19,7 @@ const DEFAULT_STRING_CAPACITY: usize = 512;
 
 /// Default memory in bytes that the interner will initially allocate space for.
 /// Value recommended by the author of `lasso`.
-const DEFAULT_BYTE_CAPACITY: NonZeroUsize = unsafe { NonZeroUsize::new_unchecked(4096) };
+const DEFAULT_BYTE_CAPACITY: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
 macro_rules! impl_traits {
     (for $interner:ty $(, if #[cfg(feature = $feature:literal)])?) => {
@@ -50,9 +54,8 @@ macro_rules! impl_traits {
 }
 
 /// The default [`Interner`] used to deduplicate green token strings.
-#[derive(Debug)]
 pub struct TokenInterner {
-    rodeo: Rodeo<TokenKey, Hasher>,
+    rodeo: Rodeo<TokenKey, FxBuildHasher>,
 }
 
 impl TokenInterner {
@@ -60,7 +63,7 @@ impl TokenInterner {
         Self {
             rodeo: Rodeo::with_capacity_and_hasher(
                 Capacity::new(DEFAULT_STRING_CAPACITY, DEFAULT_BYTE_CAPACITY),
-                Hasher::default(),
+                FxBuildHasher,
             ),
         }
     }
@@ -73,6 +76,12 @@ impl TokenInterner {
     }
 }
 
+impl fmt::Debug for TokenInterner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("TokenInterner")
+    }
+}
+
 impl_traits!(for TokenInterner);
 
 #[cfg(feature = "multi_threaded_interning")]
@@ -82,14 +91,15 @@ pub use multi_threaded::MultiThreadedTokenInterner;
 mod multi_threaded {
     use super::*;
 
+    use alloc::sync::Arc as StdArc;
+
     /// A threadsafe [`Interner`] for deduplicating [`GreenToken`](crate::green::GreenToken) strings.
     ///
-    /// Note that [`Interner`] and [`Resolver`] are also implemented for  `&MultiThreadTokenInterner` so you can pass
-    /// `&mut &interner` in shared contexts.
+    /// Note that [`Interner`] and [`Resolver`] are also implemented for `&MultiThreadTokenInterner` and
+    /// `Arc<MultiThreadTokenInterner>` so you can pass a mutable reference to either of these in shared contexts.
     #[cfg_attr(doc_cfg, doc(cfg(feature = "multi_threaded_interning")))]
-    #[derive(Debug)]
     pub struct MultiThreadedTokenInterner {
-        rodeo: ThreadedRodeo<TokenKey, Hasher>,
+        rodeo: ThreadedRodeo<TokenKey, FxBuildHasher>,
     }
 
     impl MultiThreadedTokenInterner {
@@ -97,13 +107,18 @@ mod multi_threaded {
             Self {
                 rodeo: ThreadedRodeo::with_capacity_and_hasher(
                     Capacity::new(DEFAULT_STRING_CAPACITY, DEFAULT_BYTE_CAPACITY),
-                    Hasher::default(),
+                    FxBuildHasher,
                 ),
             }
         }
     }
 
-    impl_traits!(for MultiThreadedTokenInterner, if #[cfg(feature = "multi_threaded_interning")]);
+    impl fmt::Debug for MultiThreadedTokenInterner {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("MultiThreadedTokenInterner")
+        }
+    }
 
-    impl_traits!(for &MultiThreadedTokenInterner, if #[cfg(feature = "multi_threaded_interning")]);
+    impl_traits!(for MultiThreadedTokenInterner, if #[cfg(feature = "multi_threaded_interning")]);
+    impl_traits!(for StdArc<MultiThreadedTokenInterner>, if #[cfg(feature = "multi_threaded_interning")]);
 }

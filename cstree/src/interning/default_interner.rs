@@ -1,16 +1,22 @@
 #![cfg(not(feature = "lasso_compat"))]
 
+extern crate alloc;
+
+use alloc::{
+    string::{String, ToString},
+    sync::Arc as StdArc,
+};
 use core::fmt;
 
-use fxhash::FxBuildHasher as Hasher;
 use indexmap::IndexSet;
+use rustc_hash::FxBuildHasher;
 
 use super::{InternKey, Interner, Resolver, TokenKey};
 
 /// The default [`Interner`] used to deduplicate green token strings.
 #[derive(Debug)]
 pub struct TokenInterner {
-    id_set: IndexSet<String, Hasher>,
+    id_set: IndexSet<String, FxBuildHasher>,
 }
 
 impl TokenInterner {
@@ -34,9 +40,16 @@ impl fmt::Display for InternerError {
     }
 }
 
-impl std::error::Error for InternerError {}
+impl core::error::Error for InternerError {}
 
 impl Resolver<TokenKey> for TokenInterner {
+    fn try_resolve(&self, key: TokenKey) -> Option<&str> {
+        let index = key.into_u32() as usize;
+        self.id_set.get_index(index).map(String::as_str)
+    }
+}
+
+impl Resolver<TokenKey> for StdArc<TokenInterner> {
     fn try_resolve(&self, key: TokenKey) -> Option<&str> {
         let index = key.into_u32() as usize;
         self.id_set.get_index(index).map(String::as_str)

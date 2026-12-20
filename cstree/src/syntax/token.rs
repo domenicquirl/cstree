@@ -1,18 +1,25 @@
-use std::{
+extern crate alloc;
+
+use alloc::{
+    format,
+    string::{String, ToString},
+    sync::Arc as AllocArc,
+};
+use core::{
     fmt,
     hash::{Hash, Hasher},
     iter,
-    sync::Arc as StdArc,
 };
 
-use text_size::{TextRange, TextSize};
+use crate::text::{TextRange, TextSize};
 
 use super::*;
 use crate::{
+    RawSyntaxKind,
+    Syntax,
     green::{GreenNode, GreenToken},
     interning::{Resolver, TokenKey},
     traversal::Direction,
-    RawSyntaxKind, Syntax,
 };
 
 /// Syntax tree token.
@@ -58,13 +65,13 @@ impl<S: Syntax, D> SyntaxToken<S, D> {
         write!(target, "{:?}@{:?}", self.kind(), self.text_range())?;
         let text = self.resolve_text(resolver);
         if text.len() < 25 {
-            return write!(target, " {:?}", text);
+            return write!(target, " {text:?}");
         }
 
         for idx in 21..25 {
             if text.is_char_boundary(idx) {
                 let text = format!("{} ...", &text[..idx]);
-                return write!(target, " {:?}", text);
+                return write!(target, " {text:?}");
             }
         }
         unreachable!()
@@ -106,7 +113,7 @@ impl<S: Syntax, D> SyntaxToken<S, D> {
 
     /// If there is a resolver associated with this tree, returns it.
     #[inline]
-    pub fn resolver(&self) -> Option<&StdArc<dyn Resolver<TokenKey>>> {
+    pub fn resolver(&self) -> Option<&AllocArc<dyn Resolver<TokenKey>>> {
         self.parent.resolver()
     }
 
@@ -231,7 +238,7 @@ impl<S: Syntax, D> SyntaxToken<S, D> {
     ///
     /// **Note** that the result of the comparison may be wrong when comparing two tokens from
     /// different trees that use different interners.
-    ///  
+    ///
     /// # Examples
     /// ```
     /// # use cstree::testing::*;
@@ -284,7 +291,7 @@ impl<S: Syntax, D> SyntaxToken<S, D> {
     /// implementation by re-using the interner in both.
     /// ```
     /// # use cstree::testing::*;
-    /// use cstree::interning::{new_interner, TokenInterner, TokenKey};
+    /// use cstree::interning::{TokenInterner, TokenKey, new_interner};
     /// struct TypeTable {
     ///     // ...
     /// }

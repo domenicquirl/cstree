@@ -5,11 +5,15 @@ members = [
     "cstree-event",
     "test_suite",
 ]
+default-members = [
+    "cstree",
+    "cstree-derive",
+]
 resolver = "2"
 
 [workspace.package]
-edition = "2021"
-version = "0.12.0" # when updating, also update `#![doc(html_root_url)]` and any inter-crate dependencies (such as `cstree`'s dependency on `cstree-derive`)
+edition = "2024"
+version = "0.15.0" # when updating, also update `#![doc(html_root_url)]` and any inter-crate dependencies (such as `cstree`'s dependency on `cstree-derive`)
 authors = [
     "Domenic Quirl <DomenicQuirl@pm.me>",
     "Aleksey Kladov <aleksey.kladov@gmail.com>",
@@ -17,12 +21,7 @@ authors = [
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/domenicquirl/cstree"
 readme = "README.md"
-rust-version = "1.71"
+rust-version = "1.95"
 
 [profile.release]
 debug = true
-
-[workspace.dependencies]
-fxhash      = "0.2.1"
-parking_lot = "0.12.1"
-triomphe    = { version = "0.1.8", default-features = false, features = ["stable_deref_trait", "std"] }
