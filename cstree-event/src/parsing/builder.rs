@@ -65,7 +65,12 @@ where
 
     /// Build a [`GreenNode`] from `source` using a custom `interner`, returning both the root node
     /// and the [`NodeCache`] wrapping that interner.
-    pub fn build_with_interner<E, A, I>(&self, source: &mut E, attacher: &A, interner: I) -> (GreenNode, NodeCache<'static, I>)
+    pub fn build_with_interner<E, A, I>(
+        &self,
+        source: &mut E,
+        attacher: &A,
+        interner: I,
+    ) -> (GreenNode, NodeCache<'static, I>)
     where
         E: EventSource<Syntax = S> + ?Sized,
         A: TriviaAttachment<S> + ?Sized,

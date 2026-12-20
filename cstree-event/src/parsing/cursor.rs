@@ -145,12 +145,12 @@ struct NonTriviaEntry {
 /// is 0-indexed (`0` is the current unconsumed token).
 #[derive(Debug)]
 pub struct TokenCursor<'input, S: Syntax, T> {
-    input:           &'input str,
-    raw_tokens:      &'input [T],
-    non_trivia:      Vec<NonTriviaEntry>,
-    pos:             usize,
+    input: &'input str,
+    raw_tokens: &'input [T],
+    non_trivia: Vec<NonTriviaEntry>,
+    pos: usize,
     furthest_offset: TextSize,
-    _syntax:         PhantomData<S>,
+    _syntax: PhantomData<S>,
 }
 
 impl<'input, S: Syntax, T: RawToken<S>> TokenCursor<'input, S, T> {
@@ -409,14 +409,14 @@ pub struct CursorCheckpoint {
 /// Lockstep pairing of a [`TokenCursor`] and an [`EventBuffer`].
 ///
 /// `EventCursor` keeps token consumption and event emission synchronized:
-/// - Read-only token inspection (`peek`, `at`, `at_joined`, `text`, `range`, `is_eof`, ...) is
-///   available directly via [`Deref<Target = TokenCursor>`].
-/// - Consuming tokens (`token`, `composite_token`, `bump`, `eat`, `eat_joined`) advances the
-///   cursor and records the corresponding event atomically.
-/// - [`checkpoint`](Self::checkpoint) / [`rewind`](Self::rewind) saves and restores **both** the
-///   token cursor and the event buffer (including `precede` undo links) together.
-/// - Implements [`AsRef<EventBuffer<S>>`] and [`AsMut<EventBuffer<S>>`], so fluent methods like
-///   `node.complete(&mut cursor)` and `done.precede(&mut cursor, kind)` work directly.
+/// - Read-only token inspection (`peek`, `at`, `at_joined`, `text`, `range`, `is_eof`, ...) is available directly via
+///   [`Deref<Target = TokenCursor>`].
+/// - Consuming tokens (`token`, `composite_token`, `bump`, `eat`, `eat_joined`) advances the cursor and records the
+///   corresponding event atomically.
+/// - [`checkpoint`](Self::checkpoint) / [`rewind`](Self::rewind) saves and restores **both** the token cursor and the
+///   event buffer (including `precede` undo links) together.
+/// - Implements [`AsRef<EventBuffer<S>>`] and [`AsMut<EventBuffer<S>>`], so fluent methods like `node.complete(&mut
+///   cursor)` and `done.precede(&mut cursor, kind)` work directly.
 #[derive(Debug)]
 pub struct EventCursor<'input, S: Syntax, T> {
     tokens: TokenCursor<'input, S, T>,
@@ -558,8 +558,11 @@ impl<'input, S: Syntax, T: RawToken<S>> EventCursor<'input, S, T> {
         A: TriviaAttachment<S> + ?Sized,
         I: Interner<TokenKey>,
     {
-        TreeBuilder::new(self.tokens.input(), self.tokens.raw_tokens(), is_trivia)
-            .build_with_cache(&mut self.events, attacher, cache)
+        TreeBuilder::new(self.tokens.input(), self.tokens.raw_tokens(), is_trivia).build_with_cache(
+            &mut self.events,
+            attacher,
+            cache,
+        )
     }
 }
 
@@ -685,16 +688,16 @@ mod tests {
                 ResolvedEvent::Enter { kind: Root },
                 ResolvedEvent::Enter { kind: Int },
                 ResolvedEvent::Token {
-                    kind:           Int,
+                    kind: Int,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,
                 ResolvedEvent::Token {
-                    kind:           Plus,
+                    kind: Plus,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Token {
-                    kind:           Int,
+                    kind: Int,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,
@@ -725,11 +728,11 @@ mod tests {
             vec![
                 ResolvedEvent::Enter { kind: Root },
                 ResolvedEvent::Token {
-                    kind:           Operation,
+                    kind: Operation,
                     n_input_tokens: 2,
                 },
                 ResolvedEvent::Token {
-                    kind:           Plus,
+                    kind: Plus,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,

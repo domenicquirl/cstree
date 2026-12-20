@@ -1,7 +1,6 @@
 //! Flat event recording, retroactive node wrapping, and checkpoint/rewind primitives.
 
-use alloc::collections::VecDeque;
-use alloc::vec::Vec;
+use alloc::{collections::VecDeque, vec::Vec};
 use core::{marker::PhantomData, mem, num::NonZeroU32};
 
 use cstree::Syntax;
@@ -29,7 +28,7 @@ pub enum Event<S: Syntax> {
     /// A syntax token glued from `n_input_tokens` raw lexer tokens.
     Token {
         /// Syntax kind of the emitted token.
-        kind:           S,
+        kind: S,
         /// Number of raw lexer tokens consumed to form this syntax token.
         n_input_tokens: u32,
     },
@@ -54,7 +53,7 @@ pub enum ResolvedEvent<S: Syntax> {
     /// Emit a token of `kind` spanning `n_input_tokens` raw lexer tokens.
     Token {
         /// Syntax kind of the token to emit.
-        kind:           S,
+        kind: S,
         /// Number of raw lexer tokens consumed to form this syntax token.
         n_input_tokens: u32,
     },
@@ -353,9 +352,9 @@ impl<S: Syntax> AsMut<[Event<S>]> for EventBuffer<S> {
 #[must_use = "an entered node should be completed, abandoned, or discarded"]
 #[derive(Debug)]
 pub struct EnteredNode<S: Syntax> {
-    idx:            usize,
-    undo_len:       usize,
-    kind:           S,
+    idx: usize,
+    undo_len: usize,
+    kind: S,
     preceded_child: Option<usize>,
 }
 
@@ -511,7 +510,7 @@ mod tests {
                     kind: TestSyntaxKind::Root,
                 },
                 ResolvedEvent::Token {
-                    kind:           TestSyntaxKind::Float,
+                    kind: TestSyntaxKind::Float,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,
@@ -556,7 +555,7 @@ mod tests {
                     kind: TestSyntaxKind::Root,
                 },
                 ResolvedEvent::Token {
-                    kind:           TestSyntaxKind::Float,
+                    kind: TestSyntaxKind::Float,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,
@@ -584,7 +583,7 @@ mod tests {
                     kind: TestSyntaxKind::Root,
                 },
                 ResolvedEvent::Token {
-                    kind:           TestSyntaxKind::Float,
+                    kind: TestSyntaxKind::Float,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,
@@ -644,7 +643,7 @@ mod tests {
                     kind: TestSyntaxKind::Operation,
                 },
                 ResolvedEvent::Token {
-                    kind:           TestSyntaxKind::Float,
+                    kind: TestSyntaxKind::Float,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,
@@ -675,7 +674,7 @@ mod tests {
                     kind: TestSyntaxKind::Int,
                 },
                 ResolvedEvent::Token {
-                    kind:           TestSyntaxKind::Int,
+                    kind: TestSyntaxKind::Int,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,
@@ -703,7 +702,7 @@ mod tests {
                     kind: TestSyntaxKind::Int,
                 },
                 ResolvedEvent::Token {
-                    kind:           TestSyntaxKind::Int,
+                    kind: TestSyntaxKind::Int,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,
@@ -736,7 +735,7 @@ mod tests {
                     kind: TestSyntaxKind::Int,
                 },
                 ResolvedEvent::Token {
-                    kind:           TestSyntaxKind::Int,
+                    kind: TestSyntaxKind::Int,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,
@@ -784,12 +783,12 @@ mod tests {
                     kind: TestSyntaxKind::Int,
                 },
                 ResolvedEvent::Token {
-                    kind:           TestSyntaxKind::Int,
+                    kind: TestSyntaxKind::Int,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,
                 ResolvedEvent::Token {
-                    kind:           TestSyntaxKind::Plus,
+                    kind: TestSyntaxKind::Plus,
                     n_input_tokens: 1,
                 },
                 ResolvedEvent::Exit,

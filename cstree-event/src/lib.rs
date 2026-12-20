@@ -8,16 +8,13 @@
 //! `cstree_event` provides three small, composable building blocks for writing hand-written
 //! recursive-descent or Pratt parsers that construct lossless concrete syntax trees:
 //!
-//! 1. [`EventBuffer`] + fluent [`EnteredNode`] / [`CompletedNode`] handles for recording flat
-//!    parsing events with retroactive wrapping (`precede`) and sound speculative backtracking
-//!    (`checkpoint` / `rewind`).
-//! 2. [`TokenCursor`] and [`EventCursor`] for slice-backed, trivia-skipping lookahead, zero-copy
-//!    source text slicing, token adjacency checks (`at_joined`), and synchronized token+event
-//!    checkpoints.
-//! 3. [`TreeBuilder`] and [`TriviaAttachment`] for replaying resolved events against the original
-//!    raw token slice into a [`cstree::build::GreenNodeBuilder`], attaching comments/trivia to
-//!    their target nodes (with support for wrapper-node forwarding via
-//!    [`TriviaAttachment::forwards_trivia`]).
+//! 1. [`EventBuffer`] + fluent [`EnteredNode`] / [`CompletedNode`] handles for recording flat parsing events with
+//!    retroactive wrapping (`precede`) and sound speculative backtracking (`checkpoint` / `rewind`).
+//! 2. [`TokenCursor`] and [`EventCursor`] for slice-backed, trivia-skipping lookahead, zero-copy source text slicing,
+//!    token adjacency checks (`at_joined`), and synchronized token+event checkpoints.
+//! 3. [`TreeBuilder`] and [`TriviaAttachment`] for replaying resolved events against the original raw token slice into
+//!    a [`cstree::build::GreenNodeBuilder`], attaching comments/trivia to their target nodes (with support for
+//!    wrapper-node forwarding via [`TriviaAttachment::forwards_trivia`]).
 
 extern crate alloc;
 
