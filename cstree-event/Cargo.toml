@@ -1,0 +1,28 @@
+[package]
+name                   = "cstree_event"
+description            = "Event-based parsing utilities with first-class support for cstree concrete syntax trees"
+categories             = ["parsing", "compilers"]
+keywords               = ["cstree", "events", "parsing", "cst"]
+edition.workspace      = true
+version.workspace      = true
+authors.workspace      = true
+license.workspace      = true
+repository.workspace   = true
+readme                 = "README.md"
+rust-version.workspace = true
+
+[features]
+default = ["std"]
+std     = ["cstree/std"]
+
+[dependencies]
+cstree = { version = "0.15.0", path = "../cstree", default-features = false }
+
+[dev-dependencies]
+cstree           = { version = "0.15.0", path = "../cstree", default-features = false, features = ["derive"] }
+# Host tests built with `--no-default-features` still need a `critical-section` implementation.
+critical-section = { version = "1.2.0", features = ["std"] }
+
+[[example]]
+name = "cstree_readme"
+required-features = ["std"]

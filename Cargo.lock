@@ -247,6 +247,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cstree_event"
+version = "0.15.0"
+dependencies = [
+ "critical-section",
+ "cstree",
+]
+
+[[package]]
 name = "cstree_test_suite"
 version = "0.0.0"
 dependencies = [

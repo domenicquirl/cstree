@@ -47,11 +47,13 @@ jobs:
       - uses: taiki-e/install-action@cargo-hack
 
       # tests
-      - name: Library Tests | Feature Powerset
+      - name: Library Tests (cstree) | Feature Powerset
         run: cargo hack nextest run --feature-powerset -p cstree --profile ci-powerset --tests --examples --verbose
+      - name: Library Tests (cstree_event)
+        run: cargo nextest run -p cstree_event --profile ci-events --tests --examples --verbose
       - name: Library Tests | no_std
-        run: cargo nextest run -p cstree --no-default-features --profile ci-powerset --tests --verbose
-      - name: Doc Tests | no_std
+        run: cargo nextest run -p cstree -p cstree_event --no-default-features --profile ci-powerset --tests --verbose
+      - name: Doc Tests (cstree) | no_std
         run: cargo test -p cstree --no-default-features --doc --verbose
       - name: Doc Tests 
         run: cargo test --doc --verbose --all-features
@@ -80,6 +82,7 @@ jobs:
         run: |
           rustup target add thumbv7em-none-eabi
           cargo check -p cstree --no-default-features --target thumbv7em-none-eabi
+          cargo check -p cstree_event --no-default-features --target thumbv7em-none-eabi
 
   clippy:
     name: Clippy
@@ -106,6 +109,7 @@ jobs:
           rust-version: nightly
           components: rustfmt
       - run: cargo fmt -p cstree -- --check
+      - run: cargo fmt -p cstree_event -- --check
 
   rustdoc:
     name: Check doc links
