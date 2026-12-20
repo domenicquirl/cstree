@@ -7,7 +7,7 @@ use cstree::{
     Syntax,
 };
 
-use crate::events::{Event, EventSource};
+use crate::events::{EventSource, ResolvedEvent, resolve_events};
 
 use super::{Token, TreeSink, TriviaAttachment};
 
@@ -30,39 +30,11 @@ where
         source: &mut E,
         attacher: &A,
     ) -> (GreenNode, Option<I>) {
-        let events = source.events_mut();
-        let mut preceded_nodes = Vec::new();
-
-        for i in 0..events.len() {
-            match mem::replace(&mut events[i], Event::Placeholder) {
-                Event::Placeholder => {}
-                Event::Enter { kind, preceded_by } => {
-                    // reorder the enter events according to the `preceded_by` pointers
-                    preceded_nodes.push(kind);
-
-                    let mut idx = i;
-                    let mut preceded_by = preceded_by;
-                    while let Some(rel_diff) = preceded_by {
-                        idx += rel_diff.get();
-                        preceded_by = match mem::replace(&mut events[idx], Event::Placeholder) {
-                            Event::Enter { kind, preceded_by } => {
-                                preceded_nodes.push(kind);
-                                preceded_by
-                            }
-                            _ => unreachable!(),
-                        }
-                    }
-
-                    for kind in preceded_nodes.drain(..).rev() {
-                        self.start_node(kind, attacher);
-                    }
-                }
-                Event::Exit => {
-                    self.finish_node();
-                }
-                Event::Token { kind, n_input_tokens } => self.output_token(kind, n_input_tokens),
-            }
-        }
+        resolve_events(source.events_mut(), |event| match event {
+            ResolvedEvent::Enter { kind } => self.start_node(kind, attacher),
+            ResolvedEvent::Exit => self.finish_node(),
+            ResolvedEvent::Token { kind, n_input_tokens } => self.output_token(kind, n_input_tokens as usize),
+        });
         self.finish()
     }
 }

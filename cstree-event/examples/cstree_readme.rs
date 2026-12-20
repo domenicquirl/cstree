@@ -199,11 +199,11 @@ impl Parser {
     pub fn parse(&mut self) -> Result<(), String> {
         let root = self.events.enter_node(SyntaxKind::Root);
         self.parse_expr()?;
-        self.events.complete(root);
+        root.complete(&mut self.events);
         Ok(())
     }
 
-    fn parse_lhs(&mut self) -> Result<CompletedNode, String> {
+    fn parse_lhs(&mut self) -> Result<CompletedNode<Calculator>, String> {
         // An expression may start either with a number, or with an opening parenthesis that is the start of a
         // parenthesized expression
         let next_token = self.source.peek(1).unwrap();
@@ -211,7 +211,7 @@ impl Parser {
             SyntaxKind::Int => {
                 let node = self.events.enter_node(SyntaxKind::Int);
                 self.consume(SyntaxKind::Int)?;
-                self.events.complete(node)
+                node.complete(&mut self.events)
             }
             SyntaxKind::LParen => {
                 // Wrap the grouped expression inside a node containing it and its parentheses
@@ -219,7 +219,7 @@ impl Parser {
                 self.consume(SyntaxKind::LParen)?;
                 self.parse_expr()?; // Inner expression
                 self.consume(SyntaxKind::RParen)?;
-                self.events.complete(expr)
+                expr.complete(&mut self.events)
             }
             SyntaxKind::EoF => return Err("Unexpected end of file: expected expression".to_string()),
             t => return Err(format!("Unexpected start of expression: '{t:?}'")),
@@ -242,10 +242,10 @@ impl Parser {
         };
 
         // If so, retroactively wrap the (already parsed) LHS and the following RHS inside an `Expr` node
-        let expr = self.events.precede(lhs, SyntaxKind::Expr);
+        let expr = lhs.precede(&mut self.events, SyntaxKind::Expr);
         self.consume(op)?;
         self.parse_expr()?; // RHS
-        self.events.complete(expr);
+        expr.complete(&mut self.events);
         Ok(())
     }
 
