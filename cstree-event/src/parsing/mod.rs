@@ -1,134 +1,98 @@
+//! Token cursors, trivia attachment policies, and green-tree construction from event buffers.
+
+use alloc::boxed::Box;
 use core::fmt;
 
+use cstree::{Syntax, text::TextRange};
+
+mod builder;
+pub use builder::TreeBuilder;
 mod cursor;
 pub use cursor::{CursorCheckpoint, EventCursor, RawToken, TokenCheckpoint, TokenCursor};
-mod sink;
-pub use sink::TextTreeSink;
-mod source;
-pub use source::TextTokenSource;
-mod span;
-pub use span::Span;
 
-#[allow(clippy::len_without_is_empty)]
-pub trait Token: Copy + fmt::Debug {
-    type Syntax: cstree::Syntax;
-
-    fn kind(self) -> Self::Syntax;
-    fn is_trivia(self) -> bool;
-    fn is_ident(self) -> bool;
-    /// `source` is the full input text, which is provided in case tokens are only storing spans, but not the text
-    /// itself
-    fn get_text(self, source: &str) -> &str;
-    fn span(self) -> Span;
-    fn len(self) -> usize {
-        self.span().len()
-    }
+/// A single trivia token (such as whitespace or a comment) presented to [`TriviaAttachment`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TriviaToken<'input, S: Syntax> {
+    /// Syntax kind of the trivia token.
+    pub kind:  S,
+    /// Source text slice covered by this trivia token.
+    pub text:  &'input str,
+    /// Byte range of this trivia token in the input text.
+    pub range: TextRange,
 }
 
-pub trait TokenSource<T> {
-    fn next(&mut self) -> Option<T>;
-
-    fn advance_n(&mut self, n: usize) {
-        for _ in 0..n {
-            self.next();
-        }
-    }
-
-    fn peek(&self, n: usize) -> Option<T>;
-
-    #[inline(always)]
-    fn peek_next(&self) -> Option<T> {
-        self.peek(1)
-    }
-
-    fn resolve_ident(&self, ident: T) -> &str;
-
-    fn size_hint(&self) -> Option<usize> {
-        None
-    }
-}
-
-pub trait TreeSink<S: cstree::Syntax> {
-    /// `n_input_tokens` can be > 1 to "glue" tokens together. For example, a `>` followed by a `=` could be glued
-    /// together by the parser to a single `>=` token. Note that this operation is only valid if there is no trivia
-    /// between the two input tokens.
-    fn output_token(&mut self, kind: S, n_input_tokens: usize);
-
-    fn start_node<A: TriviaAttachment<S>>(&mut self, kind: S, attacher: &A);
-
-    fn finish_node(&mut self);
-}
-
-pub trait TriviaAttachment<S: cstree::Syntax> {
-    /// Given the list of trivia tokens immediately following the current position in the token stream,
-    /// decide how many of these (starting from the back) should be attached to a new node of the given `kind`.
+/// Policy controlling how trivia tokens (whitespace, comments) between syntax nodes are
+/// distributed between surrounding nodes and newly entered nodes.
+pub trait TriviaAttachment<S: Syntax> {
+    /// Given the slice of trivia tokens immediately preceding a new node of `kind` (in source
+    /// order), return how many trailing trivia tokens (counted from the **end** of `trivias`)
+    /// should be placed *inside* the new node.
     ///
-    /// This method is called from [`TreeSink::start_node`] to decide what part of the trivia left in the input goes
-    /// before and what goes inside the node.
-    fn trivias_to_attach<T: Token>(&self, kind: S, current_trivias: &[T], input: &str) -> usize;
+    /// Any return value greater than `trivias.len()` is clamped to `trivias.len()`.
+    fn trivias_to_attach(&self, kind: S, trivias: &[TriviaToken<'_, S>]) -> usize;
 
-    /// Implement to declare certain `kind`s of nodes as always forwarding all trivia tokens to inside the node.
+    /// Return `true` for structural wrapper nodes (such as `ItemList`, `Block`, or
+    /// `ContainerContent`) that should not consume or attach leading trivia themselves.
     ///
-    /// Doing so will move any following trivia tokens to inside the node and defer the trivia attachment decision (via
-    /// `trivias_to_attach`) to the next node (for which this method does not return `true`). This can be useful if
-    /// there are node kinds that exist for purely grammatical reasons, but do not carry semantic meaning.
+    /// Doing so enters the wrapper node immediately and defers the trivia attachment decision
+    /// (via [`trivias_to_attach`](Self::trivias_to_attach)) to the next non-forwarding child node.
     fn forwards_trivia(&self, #[allow(unused)] kind: S) -> bool {
         false
     }
 }
 
-/// An attacher that never attaches anything.
-#[derive(Debug)]
+/// A [`TriviaAttachment`] policy that never attaches leading trivia to nodes.
+#[derive(Debug, Default, Clone, Copy)]
 pub struct NoopAttacher;
 
-impl<S: cstree::Syntax> TriviaAttachment<S> for NoopAttacher {
-    fn trivias_to_attach<T: Token>(&self, _kind: S, _current_trivias: &[T], _input: &str) -> usize {
+impl<S: Syntax> TriviaAttachment<S> for NoopAttacher {
+    #[inline]
+    fn trivias_to_attach(&self, _kind: S, _trivias: &[TriviaToken<'_, S>]) -> usize {
         0
     }
 }
 
-impl<S: cstree::Syntax, A: TriviaAttachment<S>> TriviaAttachment<S> for &A {
-    fn trivias_to_attach<T: Token>(&self, kind: S, current_trivias: &[T], input: &str) -> usize {
-        A::trivias_to_attach(self, kind, current_trivias, input)
+/// Adapter turning a closure `Fn(S, &[TriviaToken<'_, S>]) -> usize` into a [`TriviaAttachment`].
+#[derive(Clone, Copy)]
+pub struct FnAttacher<F>(pub F);
+
+impl<F> fmt::Debug for FnAttacher<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("FnAttacher").field(&"<fn>").finish()
+    }
+}
+
+impl<S, F> TriviaAttachment<S> for FnAttacher<F>
+where
+    S: Syntax,
+    F: Fn(S, &[TriviaToken<'_, S>]) -> usize,
+{
+    #[inline]
+    fn trivias_to_attach(&self, kind: S, trivias: &[TriviaToken<'_, S>]) -> usize {
+        (self.0)(kind, trivias)
+    }
+}
+
+impl<S: Syntax, A: TriviaAttachment<S> + ?Sized> TriviaAttachment<S> for &A {
+    #[inline]
+    fn trivias_to_attach(&self, kind: S, trivias: &[TriviaToken<'_, S>]) -> usize {
+        A::trivias_to_attach(self, kind, trivias)
     }
 
-    fn forwards_trivia(&self, #[allow(unused)] kind: S) -> bool {
+    #[inline]
+    fn forwards_trivia(&self, kind: S) -> bool {
         A::forwards_trivia(self, kind)
     }
 }
 
-impl<S: cstree::Syntax, A: TriviaAttachment<S>> TriviaAttachment<S> for Box<A> {
-    fn trivias_to_attach<T: Token>(&self, kind: S, current_trivias: &[T], input: &str) -> usize {
-        A::trivias_to_attach(self, kind, current_trivias, input)
+impl<S: Syntax, A: TriviaAttachment<S> + ?Sized> TriviaAttachment<S> for Box<A> {
+    #[inline]
+    fn trivias_to_attach(&self, kind: S, trivias: &[TriviaToken<'_, S>]) -> usize {
+        A::trivias_to_attach(self, kind, trivias)
     }
 
-    fn forwards_trivia(&self, #[allow(unused)] kind: S) -> bool {
+    #[inline]
+    fn forwards_trivia(&self, kind: S) -> bool {
         A::forwards_trivia(self, kind)
     }
 }
-
-// fn trivias_to_attach<T: Token>(current_trivias: &[T], input: &str) -> usize {
-//     // go backwards to find comments right before the next node
-//     let trivias = current_trivias.iter().rev().enumerate();
-//     let mut res = 0;
-
-//     for (i, token) in trivias {
-//         match token.kind {
-//             SyntaxKind::Comment => res = i + 1,
-//             SyntaxKind::Whitespace => {
-//                 let text = token.resolve_to_text(input);
-//                 if text.chars().filter(|&c| c == '\n').count() >= 2 {
-//                     // Stop attaching after double newline
-//                     break;
-//                 }
-//             }
-//             _ => unreachable!("Can only attach trivias"),
-//         }
-//     }
-//     res
-// }
-
-// fn forwards_trivia(kind: SyntaxKind) -> bool {
-//     use SyntaxKind::*;
-//     matches!(kind, ContainerContent)
-// }

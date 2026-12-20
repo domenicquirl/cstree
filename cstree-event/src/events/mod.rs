@@ -1,3 +1,5 @@
+//! Flat event recording, retroactive node wrapping, and checkpoint/rewind primitives.
+
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use core::{marker::PhantomData, mem, num::NonZeroU32};
@@ -16,14 +18,19 @@ use cstree::Syntax;
 pub enum Event<S: Syntax> {
     /// Start of a syntax node, optionally preceded by a parent node recorded later in the buffer.
     Enter {
+        /// Syntax kind of the entered node.
         kind:        S,
+        /// Relative forward offset in the event slice to a parent `Enter` created by
+        /// [`CompletedNode::precede`].
         preceded_by: Option<NonZeroU32>,
     },
     /// End of the most recently entered syntax node.
     Exit,
     /// A syntax token glued from `n_input_tokens` raw lexer tokens.
     Token {
+        /// Syntax kind of the emitted token.
         kind:           S,
+        /// Number of raw lexer tokens consumed to form this syntax token.
         n_input_tokens: u32,
     },
     /// Slot reserved for an in-progress or abandoned node; skipped during resolution.
@@ -38,16 +45,26 @@ pub enum Event<S: Syntax> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolvedEvent<S: Syntax> {
     /// Start a new syntax node of the given `kind`.
-    Enter { kind: S },
+    Enter {
+        /// Syntax kind of the node to enter.
+        kind: S,
+    },
     /// Finish the current syntax node.
     Exit,
     /// Emit a token of `kind` spanning `n_input_tokens` raw lexer tokens.
-    Token { kind: S, n_input_tokens: u32 },
+    Token {
+        /// Syntax kind of the token to emit.
+        kind:           S,
+        /// Number of raw lexer tokens consumed to form this syntax token.
+        n_input_tokens: u32,
+    },
 }
 
 /// A mutable source of raw [`Event`]s that can be resolved into a tree.
 pub trait EventSource {
+    /// Syntax kind enum stored in this event source.
     type Syntax: Syntax;
+    /// Borrow the underlying raw events mutably for in-place resolution.
     fn events_mut(&mut self) -> &mut [Event<Self::Syntax>];
 }
 

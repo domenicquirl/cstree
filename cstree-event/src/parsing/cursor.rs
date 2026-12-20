@@ -3,10 +3,16 @@ use core::{marker::PhantomData, ops::Deref};
 
 use cstree::{
     Syntax,
+    build::NodeCache,
+    green::GreenNode,
+    interning::{Interner, TokenInterner, TokenKey},
     text::{TextRange, TextSize},
 };
 
-use crate::events::{EnteredNode, EventBuffer, EventCheckpoint};
+use crate::{
+    events::{EnteredNode, EventBuffer, EventCheckpoint},
+    parsing::{TreeBuilder, TriviaAttachment},
+};
 
 /// Minimal token interface required by [`TokenCursor`] and tree builders.
 ///
@@ -529,6 +535,31 @@ impl<'input, S: Syntax, T: RawToken<S>> EventCursor<'input, S, T> {
     #[inline]
     pub fn into_parts(self) -> (TokenCursor<'input, S, T>, EventBuffer<S>) {
         (self.tokens, self.events)
+    }
+
+    /// Consume the cursor and build a [`GreenNode`] (along with its [`NodeCache`]) using the
+    /// borrowed input text and raw token slice.
+    pub fn build<A: TriviaAttachment<S> + ?Sized>(
+        mut self,
+        is_trivia: impl Fn(S) -> bool,
+        attacher: &A,
+    ) -> (GreenNode, NodeCache<'static, TokenInterner>) {
+        TreeBuilder::new(self.tokens.input(), self.tokens.raw_tokens(), is_trivia).build(&mut self.events, attacher)
+    }
+
+    /// Consume the cursor and build a [`GreenNode`] using an existing [`NodeCache`].
+    pub fn build_with_cache<A, I>(
+        mut self,
+        is_trivia: impl Fn(S) -> bool,
+        attacher: &A,
+        cache: &mut NodeCache<'_, I>,
+    ) -> GreenNode
+    where
+        A: TriviaAttachment<S> + ?Sized,
+        I: Interner<TokenKey>,
+    {
+        TreeBuilder::new(self.tokens.input(), self.tokens.raw_tokens(), is_trivia)
+            .build_with_cache(&mut self.events, attacher, cache)
     }
 }
 

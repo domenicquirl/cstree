@@ -11,12 +11,17 @@ repository.workspace   = true
 readme.workspace       = true
 rust-version.workspace = true
 
+[features]
+default = ["std"]
+std     = ["cstree/std"]
+
 [dependencies]
-cstree     = { path = "../cstree" }
-rustc-hash = "2.1.5"
+cstree = { path = "../cstree", default-features = false }
 
 [dev-dependencies]
-cstree = { path = "../cstree", features = ["derive"] }
+cstree           = { path = "../cstree", default-features = false, features = ["derive"] }
+# Host tests built with `--no-default-features` still need a `critical-section` implementation.
+critical-section = { version = "1.2.0", features = ["std"] }
 
 [[example]]
 name = "cstree_readme"
