@@ -1,5 +1,7 @@
 use core::fmt;
 
+mod cursor;
+pub use cursor::{CursorCheckpoint, EventCursor, RawToken, TokenCheckpoint, TokenCursor};
 mod sink;
 pub use sink::TextTreeSink;
 mod source;
