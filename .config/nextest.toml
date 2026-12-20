@@ -12,6 +12,14 @@ fail-fast = false
 path        = "junit-powerset.xml"
 report-name = "powerset"
 
+[profile.ci-events]
+# Do not cancel the test run on the first failure.
+fail-fast = false
+
+[profile.ci-events.junit]
+path        = "junit-events.xml"
+report-name = "events"
+
 [profile.ci-all-features-release]
 # Do not cancel the test run on the first failure.
 fail-fast = false

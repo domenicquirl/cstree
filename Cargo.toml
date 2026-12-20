@@ -8,6 +8,7 @@ members = [
 default-members = [
     "cstree",
     "cstree-derive",
+    "cstree-event",
 ]
 resolver = "2"
 
