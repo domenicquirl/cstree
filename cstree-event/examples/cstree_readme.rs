@@ -1,5 +1,10 @@
 //! This is the same parser as in `cstree`'s "getting started" guide and `readme` example, adapted
 //! to use `cstree_event`.
+//!
+//! As opposed to the original example, using `cstree_event` allows this version to not just skip
+//! whitespace tokens in the lexer but instead treat them as trivia which is automatically attached
+//! to the correct node. The parser uses the more ergonomic `precede` API to retroactively wrap
+//! expressions, rather than having to manually create checkpoints in advance.
 
 use std::io::Write;
 

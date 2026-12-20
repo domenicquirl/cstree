@@ -301,7 +301,7 @@ fn speculative_backtracking_with_precede_and_error_rollback() {
         }
     };
     assert!(!spec_ok);
-    parser.cursor.rewind(cp);
+    parser.cursor.rewind_to(cp);
     parser.errors.truncate(err_len);
 
     // Fallback branch: parse a `{ Int }` block

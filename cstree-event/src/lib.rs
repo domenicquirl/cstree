@@ -2,6 +2,7 @@
 #![forbid(missing_debug_implementations, unconditional_recursion)]
 #![deny(unsafe_code, future_incompatible)]
 #![warn(missing_docs)]
+#![doc(html_root_url = "https://docs.rs/cstree_event/0.15.0")]
 
 //! Event-based parsing utilities built around [`cstree`].
 //!
@@ -9,7 +10,7 @@
 //! recursive-descent or Pratt parsers that construct lossless concrete syntax trees:
 //!
 //! 1. [`EventBuffer`] + fluent [`EnteredNode`] / [`CompletedNode`] handles for recording flat parsing events with
-//!    retroactive wrapping (`precede`) and sound speculative backtracking (`checkpoint` / `rewind`).
+//!    retroactive wrapping (`precede`) and sound speculative backtracking (`checkpoint` / `rewind_to`).
 //! 2. [`TokenCursor`] and [`EventCursor`] for slice-backed, trivia-skipping lookahead, zero-copy source text slicing,
 //!    token adjacency checks (`at_joined`), and synchronized token+event checkpoints.
 //! 3. [`TreeBuilder`] and [`TriviaAttachment`] for replaying resolved events against the original raw token slice into

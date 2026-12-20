@@ -132,7 +132,7 @@ pub fn resolve_events<S: Syntax>(events: &mut [Event<S>], mut on_event: impl FnM
     }
 }
 
-/// A snapshot of an [`EventBuffer`]'s state that can be restored via [`EventBuffer::rewind`].
+/// A snapshot of an [`EventBuffer`]'s state that can be restored via [`EventBuffer::rewind_to`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EventCheckpoint {
     event_len: usize,
@@ -140,12 +140,12 @@ pub struct EventCheckpoint {
 }
 
 /// Flat buffer of parsing [`Event`]s supporting retroactive wrapping ([`CompletedNode::precede`])
-/// and speculative backtracking ([`EventBuffer::checkpoint`] / [`EventBuffer::rewind`]).
+/// and speculative backtracking ([`EventBuffer::checkpoint`] / [`EventBuffer::rewind_to`]).
 #[derive(Debug)]
 pub struct EventBuffer<S: Syntax> {
     events:       Vec<Event<S>>,
     /// Indices of `Event::Enter` entries whose `preceded_by` field was set by `precede`,
-    /// allowing `rewind` and `discard` to cleanly undo forward-parent links.
+    /// allowing `rewind_to` and `discard` to cleanly undo forward-parent links.
     precede_undo: Vec<u32>,
 }
 
@@ -223,7 +223,7 @@ impl<S: Syntax> EventBuffer<S> {
         self.events.push(Event::Token { kind, n_input_tokens });
     }
 
-    /// Capture a checkpoint that can later be passed to [`rewind`](Self::rewind) to discard
+    /// Capture a checkpoint that can later be passed to [`rewind_to`](Self::rewind_to) to discard
     /// all events (including any [`CompletedNode::precede`] links) recorded since this point.
     #[inline]
     pub fn checkpoint(&self) -> EventCheckpoint {
@@ -241,7 +241,7 @@ impl<S: Syntax> EventBuffer<S> {
     /// # Panics
     /// Panics if the buffer has already been rewound past `checkpoint`.
     #[track_caller]
-    pub fn rewind(&mut self, checkpoint: EventCheckpoint) {
+    pub fn rewind_to(&mut self, checkpoint: EventCheckpoint) {
         assert!(
             checkpoint.event_len <= self.events.len(),
             "checkpoint is no longer valid (buffer was already rewound past it)"
@@ -398,7 +398,7 @@ impl<S: Syntax> EnteredNode<S> {
     #[inline]
     #[track_caller]
     pub fn discard<B: AsMut<EventBuffer<S>> + ?Sized>(self, buffer: &mut B) {
-        buffer.as_mut().rewind(EventCheckpoint {
+        buffer.as_mut().rewind_to(EventCheckpoint {
             event_len: self.idx,
             undo_len:  self.undo_len,
         });
@@ -480,7 +480,7 @@ impl<S: Syntax> CompletedNode<S> {
 #[cfg(test)]
 mod tests {
     use alloc::vec;
-    use core::{mem::size_of, num::NonZeroU32};
+    use core::{mem::size_of, num::NonZeroU32, ops::Deref};
 
     use cstree::testing::TestSyntaxKind;
 
@@ -766,7 +766,7 @@ mod tests {
         let _spec = spec.complete(&mut events);
 
         // Rewind should undo the speculative precede while keeping `outer` intact
-        events.rewind(cp);
+        events.rewind_to(cp);
         root.complete(&mut events);
         events.assert_complete();
 
@@ -815,15 +815,29 @@ mod tests {
             }
         }
 
+        impl Deref for MiniParser {
+            type Target = EventBuffer<TestSyntaxKind>;
+
+            fn deref(&self) -> &Self::Target {
+                &self.events
+            }
+        }
+
+        impl core::ops::DerefMut for MiniParser {
+            fn deref_mut(&mut self) -> &mut Self::Target {
+                &mut self.events
+            }
+        }
+
         let mut p = MiniParser {
             events: EventBuffer::new(),
         };
-        let node = p.events.enter_node(TestSyntaxKind::Int);
-        p.events.token(TestSyntaxKind::Int);
+        let node = p.enter_node(TestSyntaxKind::Int);
+        p.token(TestSyntaxKind::Int);
         let done = node.complete(&mut p);
         assert_eq!(done.kind(&p), TestSyntaxKind::Int);
         let root = done.precede(&mut p, TestSyntaxKind::Root);
         root.complete(&mut p);
-        p.events.assert_complete();
+        p.assert_complete();
     }
 }

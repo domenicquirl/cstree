@@ -4,6 +4,7 @@
 
 ## `v0.15.0`
 
+ * Includes the first release of `cstree-event`, an event-based parsing library built around `cstree`. Use `cstree-event` to simplify wrapping and preceding nodes, automate tree building, and integrate automated trivia-handling with the ability to flexibly attach tokens like code comments to the node they refer to.
  * MSRV is raised to Rust 1.95, required by `parking_lot` 0.13.
  * `TextSize`, `TextRange`, and `TextLen` are now provided by `cstree` itself, vendored from `text-size` 1.1.1 and updated to use `core` and `alloc`, as well as Rust edition 2024. They are no longer the types from the `text-size` crate, so values from that crate need to be converted. This can be done with the existing `From` impls for `u32`, or with the `From<text_size::TextSize>` and `From<text_size::TextRange>` impls enabled by the new `text_size_compat` feature. The API of the types is unchanged.
  * With the `serialize` feature, `TextSize` and `TextRange` implement `serde::Serialize` and `serde::Deserialize`.

@@ -17,7 +17,7 @@ use crate::{
 /// Minimal token interface required by [`TokenCursor`] and tree builders.
 ///
 /// Blanket implementations are provided for common tuple representations—`(S, &str)`,
-/// `(S, TextRange)`, `(S, TextSize)`, `(S, u32)`, and `(S, usize)`—so lexers that already produce
+/// `(S, TextRange)`, `(S, TextSize)`, `(S, u32)`, and `(S, usize)` so lexers that already produce
 /// pairs of `(SyntaxKind, ...)` need no wrapper type.
 #[allow(clippy::len_without_is_empty)]
 pub trait RawToken<S: Syntax> {
@@ -125,7 +125,7 @@ impl<S: Syntax> RawToken<S> for (S, usize) {
     }
 }
 
-/// Snapshot of a [`TokenCursor`]'s position that can be restored via [`TokenCursor::rewind`].
+/// Snapshot of a [`TokenCursor`]'s position that can be restored via [`TokenCursor::rewind_to`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TokenCheckpoint {
     pos: usize,
@@ -312,7 +312,7 @@ impl<'input, S: Syntax, T: RawToken<S>> TokenCursor<'input, S, T> {
 
     /// Maximal end byte offset of any token consumed by [`advance`](Self::advance) or
     /// [`advance_n`](Self::advance_n) (does not include peeked tokens and is preserved across
-    /// [`rewind`](Self::rewind)).
+    /// [`rewind_to`](Self::rewind_to)).
     #[inline]
     pub fn furthest_offset(&self) -> TextSize {
         self.furthest_offset
@@ -379,7 +379,7 @@ impl<'input, S: Syntax, T: RawToken<S>> TokenCursor<'input, S, T> {
     }
 
     /// Capture the current cursor position so it can be restored later via
-    /// [`rewind`](Self::rewind).
+    /// [`rewind_to`](Self::rewind_to).
     #[inline]
     pub fn checkpoint(&self) -> TokenCheckpoint {
         TokenCheckpoint { pos: self.pos }
@@ -388,7 +388,7 @@ impl<'input, S: Syntax, T: RawToken<S>> TokenCursor<'input, S, T> {
     /// Restore the cursor to a previously captured [`TokenCheckpoint`].
     #[inline]
     #[track_caller]
-    pub fn rewind(&mut self, checkpoint: TokenCheckpoint) {
+    pub fn rewind_to(&mut self, checkpoint: TokenCheckpoint) {
         assert!(
             checkpoint.pos <= self.non_trivia.len(),
             "invalid token checkpoint: {} > {}",
@@ -413,8 +413,8 @@ pub struct CursorCheckpoint {
 ///   [`Deref<Target = TokenCursor>`].
 /// - Consuming tokens (`token`, `composite_token`, `bump`, `eat`, `eat_joined`) advances the cursor and records the
 ///   corresponding event atomically.
-/// - [`checkpoint`](Self::checkpoint) / [`rewind`](Self::rewind) saves and restores **both** the token cursor and the
-///   event buffer (including `precede` undo links) together.
+/// - [`checkpoint`](Self::checkpoint) / [`rewind_to`](Self::rewind_to) saves and restores **both** the token cursor and
+///   the event buffer (including `precede` undo links) together.
 /// - Implements [`AsRef<EventBuffer<S>>`] and [`AsMut<EventBuffer<S>>`], so fluent methods like `node.complete(&mut
 ///   cursor)` and `done.precede(&mut cursor, kind)` work directly.
 #[derive(Debug)]
@@ -520,9 +520,9 @@ impl<'input, S: Syntax, T: RawToken<S>> EventCursor<'input, S, T> {
     /// Restore both the token cursor and the event buffer to `checkpoint`.
     #[inline]
     #[track_caller]
-    pub fn rewind(&mut self, checkpoint: CursorCheckpoint) {
-        self.tokens.rewind(checkpoint.tokens);
-        self.events.rewind(checkpoint.events);
+    pub fn rewind_to(&mut self, checkpoint: CursorCheckpoint) {
+        self.tokens.rewind_to(checkpoint.tokens);
+        self.events.rewind_to(checkpoint.events);
     }
 
     /// Consume the cursor and return its [`EventBuffer`].
@@ -671,7 +671,7 @@ mod tests {
         spec.complete(&mut cursor);
         assert!(cursor.is_eof());
 
-        cursor.rewind(cp);
+        cursor.rewind_to(cp);
         assert_eq!(cursor.current_kind(), Some(Plus));
         assert_eq!(cursor.current_text(), Some("+"));
 
